@@ -212,6 +212,30 @@ export interface AskResult {
   factsUsed: string[];
 }
 
+export interface LiveApiMatch {
+  id: string;
+  name: string;
+  matchType: string;
+  status: string;
+  venue: string;
+  date: string;
+  teams: string[];
+  teamInfo: Array<{ name: string; shortname?: string; img?: string }>;
+  score: Array<{ inning: string; runs: number; wickets: number; overs: number }>;
+  matchStarted: boolean;
+  matchEnded: boolean;
+  source: 'cricapi';
+  updatedAt: string;
+}
+
+export interface LiveFeedState {
+  configured: boolean;
+  status: 'idle' | 'ok' | 'error' | 'disabled';
+  error: string | null;
+  lastSyncAt: string | null;
+  matchCount: number;
+}
+
 export interface HealthInfo {
   status: string;
   instanceId: string;
@@ -219,4 +243,5 @@ export interface HealthInfo {
   aiProvider: string;
   wsClients: number;
   simulatorRunning: boolean;
+  liveFeed?: LiveFeedState;
 }

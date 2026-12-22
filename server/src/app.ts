@@ -20,6 +20,7 @@ import { MatchEventBus } from './services/bus.js';
 import { BallSimulator, type SimulateInput } from './services/simulator.js';
 import { SlidingWindowRateLimiter } from './services/rateLimit.js';
 import { WsHub } from './services/wsHub.js';
+import { LiveCricketFeedService } from './services/liveFeed.js';
 import type { UserPublic } from './types.js';
 
 export interface AppInstance {
@@ -102,6 +103,7 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
 
   const bus = new MatchEventBus(config.redisUrl, config.instanceId);
   const ai = new AiService(config);
+  const liveFeed = new LiveCricketFeedService(config.cricApiKey, config.liveFeedIntervalMs);
   const simulator = new BallSimulator(
     db,
     bus,
@@ -144,8 +146,26 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
       aiProvider: ai.getProviderLabel(),
       wsClients: wsHub.getClientCount(),
       simulatorRunning: simulator.isRunning(),
+      liveFeed: liveFeed.getState(),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // ---- Real Live Cricket Feed (CricketData.org / CricAPI v1) ----
+  app.get('/api/live/matches', (_req, res) => {
+    res.json({
+      matches: liveFeed.getMatches(),
+      state: liveFeed.getState(),
+    });
+  });
+
+  app.post('/api/live/refresh', async (_req, res, next) => {
+    try {
+      const result = await liveFeed.refresh();
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
   });
 
   // ---- Auth ----
@@ -584,6 +604,7 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
   );
 
   const close = async (): Promise<void> => {
+    liveFeed.stop();
     simulator.stop();
     await wsHub.close();
     await bus.close();

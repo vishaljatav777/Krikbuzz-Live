@@ -28,12 +28,15 @@ import { ChatPanel } from './components/ChatPanel';
 import { AskPanel } from './components/AskPanel';
 import { AdminPanel } from './components/AdminPanel';
 import { AuthModal } from './components/AuthModal';
+import { LiveMatchesStrip } from './components/LiveMatchesStrip';
 import type {
   Ball,
   ChatMessage,
   HealthInfo,
   InningsSummary,
   LeaderboardEntry,
+  LiveApiMatch,
+  LiveFeedState,
   MatchInfo,
   Prediction,
   Scoreboard,
@@ -62,6 +65,9 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [myPredictions, setMyPredictions] = useState<Prediction[]>([]);
   const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [liveApiMatches, setLiveApiMatches] = useState<LiveApiMatch[]>([]);
+  const [liveFeedState, setLiveFeedState] = useState<LiveFeedState | null>(null);
+  const [refreshingLive, setRefreshingLive] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -101,16 +107,21 @@ export default function App() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [matchesRes, matchRes, ballsRes, chatRes, lbRes, healthRes] = await Promise.all([
+      const [matchesRes, matchRes, ballsRes, chatRes, lbRes, healthRes, liveRes] = await Promise.all([
         api.getMatches().catch(() => ({ matches: [] })),
         api.getMatch(matchId),
         api.getBalls(matchId, 0),
         api.getChat(matchId),
         api.getLeaderboard(matchId),
         api.health().catch(() => null),
+        api.getLiveMatches().catch(() => null),
       ]);
 
       setAvailableMatches(matchesRes.matches);
+      if (liveRes) {
+        setLiveApiMatches(liveRes.matches);
+        setLiveFeedState(liveRes.state);
+      }
       setMatch(matchRes.match);
       setScoreboard(matchRes.scoreboard);
       setInningsSummaries(matchRes.inningsSummaries ?? []);
@@ -431,7 +442,22 @@ export default function App() {
       </div>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-4 pt-3">
+      <main className="mx-auto max-w-6xl space-y-4 px-4 pt-3">
+        <LiveMatchesStrip
+          matches={liveApiMatches}
+          state={liveFeedState}
+          refreshing={refreshingLive}
+          onRefresh={() => {
+            setRefreshingLive(true);
+            void api
+              .refreshLiveMatches()
+              .then((res) => {
+                setLiveApiMatches(res.matches);
+                setLiveFeedState(res.state);
+              })
+              .finally(() => setRefreshingLive(false));
+          }}
+        />
         {loading ? (
           <div className="space-y-4">
             <div className="h-56 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/70" />

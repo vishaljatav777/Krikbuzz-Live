@@ -123,7 +123,7 @@ export class BallSimulator {
     this.timer = setInterval(() => {
       if (this.tickInFlight) return;
       this.tickInFlight = true;
-      void Promise.all(['demo', 'ind-sl-1st-t20i-2026'].map((id) => this.tick(id)))
+      void this.tick('demo')
         .catch((err) => {
           console.error('[Simulator] Tick error:', err);
         })

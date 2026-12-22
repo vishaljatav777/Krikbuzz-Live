@@ -5,6 +5,8 @@ import type {
   HealthInfo,
   InningsSummary,
   LeaderboardEntry,
+  LiveApiMatch,
+  LiveFeedState,
   MatchInfo,
   Prediction,
   PredictionBucket,
@@ -103,6 +105,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<HealthInfo>('/api/health'),
+
+  getLiveMatches: () =>
+    request<{ matches: LiveApiMatch[]; state: LiveFeedState }>('/api/live/matches'),
+
+  refreshLiveMatches: () =>
+    request<{ matches: LiveApiMatch[]; state: LiveFeedState }>('/api/live/refresh', {
+      method: 'POST',
+    }),
 
   signup: (payload: { email: string; password: string; name: string }) =>
     request<{ token: string; user: User }>('/api/auth/signup', {

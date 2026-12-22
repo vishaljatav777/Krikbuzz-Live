@@ -76,10 +76,32 @@ export class AppDatabase {
       );
     }
 
-    const client = new MongoClient(options.mongodbUri, {
-      serverSelectionTimeoutMS: 8000,
-    });
-    await client.connect();
+    let client: MongoClient | null = null;
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const candidate = new MongoClient(options.mongodbUri, {
+        serverSelectionTimeoutMS: 8000,
+      });
+      try {
+        await candidate.connect();
+        client = candidate;
+        break;
+      } catch (err) {
+        lastErr = err;
+        await candidate.close().catch(() => undefined);
+        if (attempt < 3) {
+          console.warn(
+            `[MongoDB] Connection attempt ${attempt} failed, retrying...`,
+          );
+          await new Promise((r) => setTimeout(r, 1200 * attempt));
+        }
+      }
+    }
+    if (!client) {
+      throw lastErr instanceof Error
+        ? lastErr
+        : new Error('Failed to connect to MongoDB.');
+    }
 
     const instance = new AppDatabase(client, options.mongodbDbName);
     await instance.initIndexes();

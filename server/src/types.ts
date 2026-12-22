@@ -285,6 +285,35 @@ export interface SnapshotWsMessage {
   inningsSummaries: InningsSummaryRecord[];
 }
 
+export interface LiveApiInningScore {
+  inning: string;
+  runs: number;
+  wickets: number;
+  overs: number;
+}
+
+export interface LiveApiMatch {
+  id: string;
+  name: string;
+  matchType: string;
+  status: string;
+  venue: string;
+  date: string;
+  teams: string[];
+  teamInfo: Array<{ name: string; shortname?: string; img?: string }>;
+  score: LiveApiInningScore[];
+  matchStarted: boolean;
+  matchEnded: boolean;
+  source: 'cricapi';
+  updatedAt: string;
+}
+
+export interface LiveApiMatchWsMessage {
+  type: 'live_matches';
+  matches: LiveApiMatch[];
+  updatedAt: string;
+}
+
 export type WsEvent =
   | BallWsMessage
   | CommentaryWsMessage
@@ -292,4 +321,5 @@ export type WsEvent =
   | LeaderboardWsMessage
   | InningsSummaryWsMessage
   | MatchResetWsMessage
-  | SnapshotWsMessage;
+  | SnapshotWsMessage
+  | LiveApiMatchWsMessage;
