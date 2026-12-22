@@ -8,6 +8,9 @@ data/
 *.db-shm
 .env
 .env.local
+*.env
+!.env.example
+*credentials*.env
 coverage/
 .DS_Store
 *.log

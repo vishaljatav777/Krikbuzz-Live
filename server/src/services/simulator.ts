@@ -34,6 +34,28 @@ const TEAM_ROSTERS: Record<string, { batters: string[]; bowlers: string[] }> = {
       'Kuldeep Yadav',
     ],
   },
+  'Sri Lanka': {
+    batters: [
+      'Pathum Nissanka',
+      'Kusal Mendis',
+      'Kusal Perera',
+      'Charith Asalanka',
+      'Kamindu Mendis',
+      'Dasun Shanaka',
+      'Wanindu Hasaranga',
+      'Maheesh Theekshana',
+      'Matheesha Pathirana',
+      'Dushmantha Chameera',
+      'Dilshan Madushanka',
+    ],
+    bowlers: [
+      'Matheesha Pathirana',
+      'Wanindu Hasaranga',
+      'Maheesh Theekshana',
+      'Dushmantha Chameera',
+      'Dilshan Madushanka',
+    ],
+  },
   Australia: {
     batters: [
       'Travis Head',
@@ -70,7 +92,6 @@ interface MatchRuntimeState {
   strikerIdx: number;
   nonStrikerIdx: number;
   nextBatterIdx: number;
-  lastBowlerName: string;
   cooldownTicks: number;
 }
 
@@ -102,7 +123,7 @@ export class BallSimulator {
     this.timer = setInterval(() => {
       if (this.tickInFlight) return;
       this.tickInFlight = true;
-      void this.tick('demo')
+      void Promise.all(['demo', 'ind-sl-1st-t20i-2026'].map((id) => this.tick(id)))
         .catch((err) => {
           console.error('[Simulator] Tick error:', err);
         })
@@ -167,7 +188,6 @@ export class BallSimulator {
       strikerIdx,
       nonStrikerIdx,
       nextBatterIdx,
-      lastBowlerName: lastBall?.bowler ?? '',
       cooldownTicks: 0,
     };
     this.states.set(match.id, state);
@@ -216,7 +236,6 @@ export class BallSimulator {
       state.strikerIdx = 0;
       state.nonStrikerIdx = 1;
       state.nextBatterIdx = 2;
-      state.lastBowlerName = '';
     }
 
     const currentInnings: 1 | 2 = state.innings;

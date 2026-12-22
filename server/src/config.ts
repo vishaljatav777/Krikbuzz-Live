@@ -1,6 +1,8 @@
 import dotenv from 'dotenv';
 import path from 'node:path';
 
+// Load root .env when running inside server/ workspace, then local .env if present
+dotenv.config({ path: path.resolve(process.cwd(), '..', '.env') });
 dotenv.config();
 
 export interface AppConfig {

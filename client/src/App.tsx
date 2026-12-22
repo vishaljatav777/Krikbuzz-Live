@@ -42,13 +42,18 @@ import type {
 
 type TabKey = 'live' | 'predict' | 'chat' | 'ask' | 'admin';
 
-const MATCH_ID = 'demo';
+const DEFAULT_MATCH_ID = 'demo';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(() => getStoredUser());
   const [authOpen, setAuthOpen] = useState(false);
   const [tab, setTab] = useState<TabKey>('live');
 
+  const [matchId, setMatchId] = useState<string>(() => {
+    const param = new URLSearchParams(window.location.search).get('match');
+    return param || DEFAULT_MATCH_ID;
+  });
+  const [availableMatches, setAvailableMatches] = useState<Array<MatchInfo & { scoreboard: Scoreboard }>>([]);
   const [match, setMatch] = useState<MatchInfo | null>(null);
   const [scoreboard, setScoreboard] = useState<Scoreboard | null>(null);
   const [balls, setBalls] = useState<Ball[]>([]);
@@ -96,14 +101,16 @@ export default function App() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [matchRes, ballsRes, chatRes, lbRes, healthRes] = await Promise.all([
-        api.getMatch(MATCH_ID),
-        api.getBalls(MATCH_ID, 0),
-        api.getChat(MATCH_ID),
-        api.getLeaderboard(MATCH_ID),
+      const [matchesRes, matchRes, ballsRes, chatRes, lbRes, healthRes] = await Promise.all([
+        api.getMatches().catch(() => ({ matches: [] })),
+        api.getMatch(matchId),
+        api.getBalls(matchId, 0),
+        api.getChat(matchId),
+        api.getLeaderboard(matchId),
         api.health().catch(() => null),
       ]);
 
+      setAvailableMatches(matchesRes.matches);
       setMatch(matchRes.match);
       setScoreboard(matchRes.scoreboard);
       setInningsSummaries(matchRes.inningsSummaries ?? []);
@@ -114,13 +121,13 @@ export default function App() {
       if (healthRes) setHealth(healthRes);
       setUsingCache(false);
 
-      saveCachedScorecard(MATCH_ID, {
+      saveCachedScorecard(matchId, {
         match: matchRes.match,
         scoreboard: matchRes.scoreboard,
         inningsSummaries: matchRes.inningsSummaries ?? [],
       });
     } catch {
-      const cached = loadCachedScorecard(MATCH_ID);
+      const cached = loadCachedScorecard(matchId);
       if (cached) {
         setMatch(cached.match);
         setScoreboard(cached.scoreboard);
@@ -133,7 +140,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [matchId]);
 
   const refreshUserPredictions = useCallback(async () => {
     if (!user) {
@@ -141,12 +148,12 @@ export default function App() {
       return;
     }
     try {
-      const res = await api.getMyPredictions(MATCH_ID);
+      const res = await api.getMyPredictions(matchId);
       setMyPredictions(res.predictions);
     } catch {
       // ignore if token expired
     }
-  }, [user]);
+  }, [user, matchId]);
 
   useEffect(() => {
     void loadInitialData();
@@ -167,7 +174,7 @@ export default function App() {
   }, []);
 
   const { status: wsStatus, lastReplayCount, clearReplayBadge } = useMatchSocket({
-    matchId: MATCH_ID,
+    matchId,
     initialLastSeq,
     onBall: (ball, nextSb) => {
       setScoreboard(nextSb);
@@ -176,8 +183,11 @@ export default function App() {
         if (prev.some((b) => b.seq === ball.seq)) return prev;
         return [...prev, ball].slice(-40);
       });
+      setAvailableMatches((prev) =>
+        prev.map((m) => (m.id === nextSb.matchId ? { ...m, scoreboard: nextSb } : m)),
+      );
       if (match) {
-        saveCachedScorecard(MATCH_ID, {
+        saveCachedScorecard(matchId, {
           match,
           scoreboard: nextSb,
           inningsSummaries,
@@ -338,6 +348,49 @@ export default function App() {
         </div>
       </header>
 
+      {/* Match Switcher */}
+      {availableMatches.length > 1 && (
+        <div className="border-b border-slate-800/70 bg-slate-950/70">
+          <div className="mx-auto flex max-w-6xl gap-2 overflow-x-auto px-4 py-2" role="tablist" aria-label="Switch match">
+            {availableMatches.map((m) => {
+              const selected = m.id === matchId;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => {
+                    if (m.id === matchId) return;
+                    setBalls([]);
+                    setInningsSummaries([]);
+                    setChatMessages([]);
+                    setLeaderboard([]);
+                    setMyPredictions([]);
+                    setInitialLastSeq(m.scoreboard?.lastSeq ?? 0);
+                    setMatchId(m.id);
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('match', m.id);
+                    window.history.replaceState({}, '', url);
+                  }}
+                  className={`flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition ${
+                    selected
+                      ? 'border-emerald-500/60 bg-emerald-500/15 font-semibold text-white'
+                      : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${selected ? 'animate-pulse bg-emerald-400' : 'bg-slate-500'}`} />
+                  <span>{m.title}</span>
+                  <span className="font-mono text-[11px] text-emerald-300 tabular-nums">
+                    {m.scoreboard.runs}/{m.scoreboard.wickets} ({m.scoreboard.overs})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Banners */}
       <div className="mx-auto max-w-6xl space-y-2 px-4 pt-3">
         {wicketToast && (
@@ -427,7 +480,7 @@ export default function App() {
                   {tab === 'live' && <BallFeed balls={balls} loading={false} />}
                   {tab === 'predict' && (
                     <PredictionsPanel
-                      matchId={MATCH_ID}
+                      matchId={matchId}
                       scoreboard={scoreboard}
                       user={user}
                       myPredictions={myPredictions}
@@ -440,16 +493,16 @@ export default function App() {
                   )}
                   {tab === 'chat' && (
                     <ChatPanel
-                      matchId={MATCH_ID}
+                      matchId={matchId}
                       user={user}
                       messages={chatMessages}
                       onRequireAuth={() => setAuthOpen(true)}
                     />
                   )}
-                  {tab === 'ask' && <AskPanel matchId={MATCH_ID} />}
+                  {tab === 'ask' && <AskPanel matchId={matchId} />}
                   {tab === 'admin' && user?.role === 'admin' && (
                     <AdminPanel
-                      matchId={MATCH_ID}
+                      matchId={matchId}
                       health={health}
                       onRefreshHealth={() => void api.health().then(setHealth).catch(() => undefined)}
                     />
@@ -502,7 +555,7 @@ export default function App() {
 
                   {(tab === 'predict' || tab === 'live') && (
                     <PredictionsPanel
-                      matchId={MATCH_ID}
+                      matchId={matchId}
                       scoreboard={scoreboard}
                       user={user}
                       myPredictions={myPredictions}
@@ -515,16 +568,16 @@ export default function App() {
                   )}
                   {tab === 'chat' && (
                     <ChatPanel
-                      matchId={MATCH_ID}
+                      matchId={matchId}
                       user={user}
                       messages={chatMessages}
                       onRequireAuth={() => setAuthOpen(true)}
                     />
                   )}
-                  {tab === 'ask' && <AskPanel matchId={MATCH_ID} />}
+                  {tab === 'ask' && <AskPanel matchId={matchId} />}
                   {tab === 'admin' && user?.role === 'admin' && (
                     <AdminPanel
-                      matchId={MATCH_ID}
+                      matchId={matchId}
                       health={health}
                       onRefreshHealth={() => void api.health().then(setHealth).catch(() => undefined)}
                     />

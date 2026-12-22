@@ -153,6 +153,31 @@ export class AppDatabase {
       },
       { upsert: true },
     );
+
+    await this.matches.updateOne(
+      { id: 'ind-sl-1st-t20i-2026' },
+      {
+        $set: {
+          oversPerInnings: options.oversPerInnings,
+        },
+        $setOnInsert: {
+          id: 'ind-sl-1st-t20i-2026',
+          title: 'India vs Sri Lanka, 1st T20I',
+          shortTitle: 'IND vs SL',
+          series: 'Sri Lanka tour of India, 2026 · 1st T20I (Simulated)',
+          venue: 'Eden Gardens, Kolkata',
+          teamA: 'India',
+          teamAShort: 'IND',
+          teamB: 'Sri Lanka',
+          teamBShort: 'SL',
+          format: 'T20I',
+          status: 'live',
+          currentCycle: 1,
+          createdAt: now,
+        },
+      },
+      { upsert: true },
+    );
   }
 
   private async nextCounter(key: string): Promise<number> {

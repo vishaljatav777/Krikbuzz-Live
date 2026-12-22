@@ -118,6 +118,9 @@ export const api = {
 
   me: () => request<{ user: User }>('/api/auth/me'),
 
+  getMatches: () =>
+    request<{ matches: Array<MatchInfo & { scoreboard: Scoreboard }> }>('/api/matches'),
+
   getMatch: (matchId: string) =>
     request<{ match: MatchInfo; scoreboard: Scoreboard; inningsSummaries: InningsSummary[] }>(
       `/api/matches/${encodeURIComponent(matchId)}`,

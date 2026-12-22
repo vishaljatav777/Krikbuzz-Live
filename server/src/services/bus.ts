@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import { Redis } from 'ioredis';
 import type { WsEvent } from '../types.js';
 
@@ -7,7 +6,6 @@ export type EventHandler = (event: WsEvent) => void;
 const CHANNEL = 'krikbuzz:events';
 
 export class MatchEventBus {
-  private readonly local = new EventEmitter();
   private pub: Redis | null = null;
   private sub: Redis | null = null;
   private readonly handlers = new Set<EventHandler>();
@@ -16,7 +14,6 @@ export class MatchEventBus {
 
   constructor(private readonly redisUrl: string, private readonly instanceId: string) {
     this.mode = redisUrl ? 'redis' : 'memory';
-    this.local.setMaxListeners(0);
 
     if (redisUrl) {
       this.initRedis(redisUrl);

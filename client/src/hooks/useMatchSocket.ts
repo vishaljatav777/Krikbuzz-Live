@@ -19,14 +19,18 @@ export function useMatchSocket(opts: UseMatchSocketOptions) {
   const [status, setStatus] = useState<WsStatus>('connecting');
   const [lastReplayCount, setLastReplayCount] = useState<number>(0);
   const lastSeqRef = useRef<number>(opts.initialLastSeq);
+  const prevMatchIdRef = useRef<string>(opts.matchId);
   const callbacksRef = useRef(opts);
   callbacksRef.current = opts;
 
   useEffect(() => {
-    if (opts.initialLastSeq > lastSeqRef.current) {
+    if (prevMatchIdRef.current !== opts.matchId) {
+      prevMatchIdRef.current = opts.matchId;
+      lastSeqRef.current = opts.initialLastSeq;
+    } else if (opts.initialLastSeq > lastSeqRef.current) {
       lastSeqRef.current = opts.initialLastSeq;
     }
-  }, [opts.initialLastSeq]);
+  }, [opts.matchId, opts.initialLastSeq]);
 
   useEffect(() => {
     let disposed = false;

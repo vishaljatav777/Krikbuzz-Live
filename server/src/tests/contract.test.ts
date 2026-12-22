@@ -93,7 +93,7 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
   };
 
   before(async () => {
-    let mongodbUri = (process.env.TEST_MONGODB_URI ?? process.env.MONGODB_URI ?? '').trim();
+    let mongodbUri = (process.env.TEST_MONGODB_URI ?? '').trim();
     if (!mongodbUri) {
       mongoServer = await MongoMemoryServer.create();
       mongodbUri = mongoServer.getUri();
