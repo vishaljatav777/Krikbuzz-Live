@@ -17,7 +17,8 @@
     "start": "npm run start --workspace=server",
     "test": "npm run build:server && node --test server/dist/tests/*.test.js",
     "test:unit": "npm run build:server && node --test server/dist/tests/unit.test.js",
-    "test:contract": "npm run build:server && node --test server/dist/tests/contract.test.js"
+    "test:contract": "npm run build:server && node --test server/dist/tests/contract.test.js",
+    "test:load": "npm run build:server && node server/dist/tests/loadTest.js"
   },
   "engines": {
     "node": ">=22.5.0"

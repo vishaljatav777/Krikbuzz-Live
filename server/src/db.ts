@@ -5,6 +5,7 @@ import type {
   InningsSummaryRecord,
   LeaderboardEntry,
   MatchRecord,
+  OverResultRecord,
   PredictionBucket,
   PredictionRecord,
   UserRecord,
@@ -54,6 +55,7 @@ export class AppDatabase {
   private readonly predictions: Collection<PredictionRecord>;
   private readonly chatMessages: Collection<ChatMessageRecord>;
   private readonly inningsSummaries: Collection<InningsSummaryRecord>;
+  private readonly overResults: Collection<OverResultRecord>;
   private readonly pushSubscriptions: Collection<PushSubDoc>;
 
   private constructor(client: MongoClient, dbName: string) {
@@ -66,6 +68,7 @@ export class AppDatabase {
     this.predictions = this.db.collection<PredictionRecord>('predictions');
     this.chatMessages = this.db.collection<ChatMessageRecord>('chat_messages');
     this.inningsSummaries = this.db.collection<InningsSummaryRecord>('innings_summaries');
+    this.overResults = this.db.collection<OverResultRecord>('over_results');
     this.pushSubscriptions = this.db.collection<PushSubDoc>('push_subscriptions');
   }
 
@@ -130,6 +133,11 @@ export class AppDatabase {
 
       this.inningsSummaries.createIndex(
         { matchId: 1, cycle: 1, innings: 1 },
+        { unique: true },
+      ),
+
+      this.overResults.createIndex(
+        { matchId: 1, cycle: 1, innings: 1, over: 1 },
         { unique: true },
       ),
 
@@ -535,6 +543,58 @@ export class AppDatabase {
     return this.inningsSummaries
       .find({ matchId, cycle }, { projection: { _id: 0 } })
       .sort({ innings: 1 })
+      .toArray();
+  }
+
+  // ---- Over Results (idempotent over scoring) ----
+  async recordOverResult(input: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    over: number;
+    actualRuns: number;
+    winningBucket: PredictionBucket;
+  }): Promise<{ created: boolean; result: OverResultRecord }> {
+    const now = new Date().toISOString();
+    const res = await this.overResults.updateOne(
+      {
+        matchId: input.matchId,
+        cycle: input.cycle,
+        innings: input.innings,
+        over: input.over,
+      },
+      {
+        $setOnInsert: {
+          matchId: input.matchId,
+          cycle: input.cycle,
+          innings: input.innings,
+          over: input.over,
+          actualRuns: input.actualRuns,
+          winningBucket: input.winningBucket,
+          processed: true,
+          processedAt: now,
+        },
+      },
+      { upsert: true },
+    );
+
+    const saved = await this.overResults.findOne(
+      {
+        matchId: input.matchId,
+        cycle: input.cycle,
+        innings: input.innings,
+        over: input.over,
+      },
+      { projection: { _id: 0 } },
+    );
+    return { created: res.upsertedCount > 0, result: saved! };
+  }
+
+  async getOverResults(matchId: string, limit = 50): Promise<OverResultRecord[]> {
+    return this.overResults
+      .find({ matchId }, { projection: { _id: 0 } })
+      .sort({ cycle: -1, innings: -1, over: -1 })
+      .limit(limit)
       .toArray();
   }
 

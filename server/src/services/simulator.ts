@@ -397,11 +397,22 @@ export class BallSimulator {
     over: number,
     cycleBalls: BallRecord[],
   ): Promise<void> {
-    const unscored = await this.db.getUnscoredPredictionsForOver(matchId, cycle, innings, over);
-    if (unscored.length === 0) return;
-
     const actualRuns = getOverRunTotal(cycleBalls, innings, over);
     const actualBucket = bucketForRuns(actualRuns);
+
+    // Idempotent OverResult guard: prevents duplicate scoring even under retries
+    const { created } = await this.db.recordOverResult({
+      matchId,
+      cycle,
+      innings,
+      over,
+      actualRuns,
+      winningBucket: actualBucket,
+    });
+    if (!created) return;
+
+    const unscored = await this.db.getUnscoredPredictionsForOver(matchId, cycle, innings, over);
+    if (unscored.length === 0) return;
 
     await Promise.all(
       unscored.map((pred) => {

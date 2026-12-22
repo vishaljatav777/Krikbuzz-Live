@@ -1,4 +1,4 @@
-import { AlertCircle, Radio, RefreshCw } from 'lucide-react';
+import { Radio, RefreshCw } from 'lucide-react';
 import type { LiveApiMatch, LiveFeedState } from '../types';
 
 interface LiveMatchesStripProps {
@@ -14,7 +14,9 @@ export function LiveMatchesStrip({
   refreshing,
   onRefresh,
 }: LiveMatchesStripProps) {
-  if (!state) return null;
+  // Only show the external CricAPI strip on the fan screen when real live matches are loaded.
+  // Error/disabled diagnostics remain visible in /api/health, /api/live/matches, and Admin Panel.
+  if (!state || state.status !== 'ok' || matches.length === 0) return null;
 
   return (
     <section
@@ -23,7 +25,7 @@ export function LiveMatchesStrip({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
-          <Radio className={`h-3.5 w-3.5 ${state.status === 'ok' ? 'animate-pulse' : ''}`} />
+          <Radio className="h-3.5 w-3.5 animate-pulse" />
           Live Cricket Data Feed (CricAPI)
         </div>
         <div className="flex items-center gap-2 text-[11px] text-slate-400">
@@ -44,25 +46,7 @@ export function LiveMatchesStrip({
         </div>
       </div>
 
-      {state.status === 'error' && (
-        <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            <strong>Live API error:</strong> {state.error}. Add a valid 36-character UUID{' '}
-            <code className="rounded bg-black/30 px-1 font-mono">CRICAPI_KEY</code> from{' '}
-            <span className="underline">cricketdata.org</span> to <code className="font-mono">.env</code> and restart.
-          </div>
-        </div>
-      )}
-
-      {state.status === 'disabled' && (
-        <div className="mt-2.5 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-400">
-          Set <code className="font-mono text-slate-200">CRICAPI_KEY</code> in <code className="font-mono">.env</code> to load real-world live scores from CricketData.org.
-        </div>
-      )}
-
-      {matches.length > 0 && (
-        <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {matches.slice(0, 6).map((m) => (
             <article
               key={m.id}
@@ -96,7 +80,6 @@ export function LiveMatchesStrip({
             </article>
           ))}
         </div>
-      )}
     </section>
   );
 }

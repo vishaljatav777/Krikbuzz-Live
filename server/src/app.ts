@@ -379,6 +379,21 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
     }
   });
 
+  app.get('/api/matches/:id/overs', async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      if (!(await db.getMatch(matchId))) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 40) || 40));
+      const overs = await db.getOverResults(matchId, limit);
+      res.json({ overs });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // ---- Fan Chat (M5) ----
   app.get('/api/matches/:id/chat', async (req, res, next) => {
     try {

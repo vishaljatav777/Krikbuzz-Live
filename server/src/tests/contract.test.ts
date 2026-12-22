@@ -263,6 +263,15 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
     assert.equal(rows[0].exactHits, 1);
     assert.equal(rows[1].points, 3);
     assert.equal(rows[2].points, 3);
+
+    const oversRes = await api('/api/matches/demo/overs');
+    assert.equal(oversRes.status, 200);
+    const overs = oversRes.json.overs as Array<{ over: number; actualRuns: number; winningBucket: string; processed: boolean }>;
+    const over2 = overs.find((o) => o.over === 2);
+    assert.ok(over2, 'Over 2 OverResult must be persisted');
+    assert.equal(over2!.actualRuns, 8);
+    assert.equal(over2!.winningBucket, '6-10');
+    assert.equal(over2!.processed, true);
   });
 
   it('50 concurrent WebSocket clients receive a live ball within 1 second', async () => {

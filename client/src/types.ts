@@ -179,6 +179,17 @@ export interface LeaderboardEntry {
   totalPredictions: number;
 }
 
+export interface OverResult {
+  matchId: string;
+  cycle: number;
+  innings: 1 | 2;
+  over: number;
+  actualRuns: number;
+  winningBucket: PredictionBucket;
+  processed: boolean;
+  processedAt: string;
+}
+
 export interface ChatMessage {
   id: number;
   matchId: string;

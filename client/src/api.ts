@@ -8,6 +8,7 @@ import type {
   LiveApiMatch,
   LiveFeedState,
   MatchInfo,
+  OverResult,
   Prediction,
   PredictionBucket,
   Scoreboard,
@@ -155,6 +156,11 @@ export const api = {
   getLeaderboard: (matchId: string) =>
     request<{ leaderboard: LeaderboardEntry[] }>(
       `/api/matches/${encodeURIComponent(matchId)}/leaderboard`,
+    ),
+
+  getOverResults: (matchId: string) =>
+    request<{ overs: OverResult[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/overs`,
     ),
 
   getChat: (matchId: string) =>
