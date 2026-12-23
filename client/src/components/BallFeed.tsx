@@ -6,70 +6,70 @@ interface BallFeedProps {
   loading: boolean;
 }
 
-function getBadgeStyle(ball: Ball): { text: string; className: string } {
+function getBadgeStyle(ball: Ball): { text: string; srLabel: string; className: string } {
   if (ball.wicket) {
-    return {
-      text: 'W',
-      className: 'bg-rose-600 text-white ring-2 ring-rose-400/50 shadow-rose-950',
-    };
+    return { text: 'W', srLabel: 'Wicket', className: 'bg-[#E5484D] text-white' };
   }
   if (ball.extraType === 'wide') {
     return {
-      text: ball.extras > 1 ? `${ball.extras}wd` : 'WD',
-      className: 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/50',
+      text: ball.extras > 1 ? `${ball.extras}wd` : 'Wd',
+      srLabel: 'Wide',
+      className: 'bg-[#EFF6FF] text-[#2563EB] ring-1 ring-[#BFDBFE]',
     };
   }
   if (ball.extraType === 'no_ball') {
     return {
-      text: ball.totalRuns > 1 ? `${ball.totalRuns}nb` : 'NB',
-      className: 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/50',
+      text: ball.totalRuns > 1 ? `${ball.totalRuns}nb` : 'Nb',
+      srLabel: 'No ball',
+      className: 'bg-[#EFF6FF] text-[#2563EB] ring-1 ring-[#BFDBFE]',
     };
   }
   if (ball.extraType === 'bye') {
     return {
       text: `${ball.extras}b`,
-      className: 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-400/40',
+      srLabel: 'Bye',
+      className: 'bg-[#F1F5F9] text-[#475569] ring-1 ring-[#CBD5E1]',
     };
   }
   if (ball.extraType === 'leg_bye') {
     return {
       text: `${ball.extras}lb`,
-      className: 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-400/40',
+      srLabel: 'Leg bye',
+      className: 'bg-[#F1F5F9] text-[#475569] ring-1 ring-[#CBD5E1]',
     };
   }
   if (ball.runsOffBat === 6) {
-    return {
-      text: '6',
-      className: 'bg-amber-500 text-slate-950 ring-2 ring-amber-300/60',
-    };
+    return { text: '6', srLabel: 'Six runs', className: 'bg-[#E9A23B] text-[#172B4D]' };
   }
   if (ball.runsOffBat === 4) {
-    return {
-      text: '4',
-      className: 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-300/60',
-    };
+    return { text: '4', srLabel: 'Four runs', className: 'bg-[#16A36A] text-white' };
   }
   if (ball.runsOffBat === 0) {
     return {
-      text: '•',
-      className: 'bg-slate-800 text-slate-400 ring-1 ring-slate-700',
+      text: '0',
+      srLabel: 'Dot ball',
+      className: 'bg-[#F4F5F7] text-[#64748B] ring-1 ring-[#E2E8F0]',
     };
   }
   return {
     text: String(ball.runsOffBat),
-    className: 'bg-slate-700 text-white ring-1 ring-slate-600',
+    srLabel: `${ball.runsOffBat} runs`,
+    className: 'bg-white text-[#172B4D] ring-1 ring-[#CBD5E1]',
   };
 }
 
 export function BallFeed({ balls, loading }: BallFeedProps) {
   if (loading) {
     return (
-      <div className="space-y-3" aria-label="Loading ball-by-ball feed">
+      <div className="kb-card divide-y divide-[#E2E8F0]" aria-label="Loading commentary">
         {[1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className="h-20 animate-pulse rounded-xl border border-slate-800/70 bg-slate-900/60"
-          />
+          <div key={i} className="flex gap-3 p-4">
+            <div className="h-9 w-9 animate-pulse rounded-full bg-[#E2E8F0]" />
+            <div className="flex-1 space-y-2">
+              <div className="h-3 w-40 animate-pulse rounded bg-[#E2E8F0]" />
+              <div className="h-3.5 w-3/4 animate-pulse rounded bg-[#F1F5F9]" />
+            </div>
+          </div>
         ))}
       </div>
     );
@@ -77,72 +77,76 @@ export function BallFeed({ balls, loading }: BallFeedProps) {
 
   if (balls.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
-        <p className="text-sm font-medium text-slate-300">Waiting for the next delivery...</p>
-        <p className="mt-1 text-xs text-slate-500">
-          Balls appear here in real time with grounded AI commentary.
+      <div className="kb-card p-10 text-center">
+        <p className="text-sm font-semibold text-[#172B4D]">Waiting for the next delivery</p>
+        <p className="mt-1 text-xs text-[#64748B]">
+          Live ball-by-ball updates and AI commentary appear here automatically.
         </p>
       </div>
     );
   }
 
-  // Newest ball first
   const ordered = [...balls].sort((a, b) => b.seq - a.seq);
 
   return (
-    <div className="space-y-2.5" aria-label="Ball-by-ball commentary feed">
+    <div className="kb-card divide-y divide-[#E2E8F0] overflow-hidden" aria-label="Ball-by-ball commentary">
       {ordered.map((ball, idx) => {
         const badge = getBadgeStyle(ball);
-        const isFirst = idx === 0;
+        const accentBorder = ball.wicket
+          ? 'border-l-[3px] border-l-[#E5484D]'
+          : ball.runsOffBat === 6
+            ? 'border-l-[3px] border-l-[#E9A23B]'
+            : ball.runsOffBat === 4
+              ? 'border-l-[3px] border-l-[#16A36A]'
+              : 'border-l-[3px] border-l-transparent';
+
         return (
           <article
             key={ball.seq}
-            className={`rounded-xl border border-slate-800/80 bg-slate-900/75 p-3.5 transition ${
-              isFirst ? 'animate-slide-in border-emerald-500/35 bg-slate-900' : ''
-            } ${ball.wicket ? 'border-l-4 border-l-rose-500' : ball.runsOffBat === 6 ? 'border-l-4 border-l-amber-400' : ball.runsOffBat === 4 ? 'border-l-4 border-l-emerald-400' : ''}`}
+            className={`px-4 py-3.5 transition ${accentBorder} ${
+              idx === 0 ? 'animate-slide-in bg-[#F8FAFC]' : 'bg-white'
+            }`}
           >
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3.5">
               <div className="flex shrink-0 flex-col items-center">
                 <span
-                  className={`flex h-9 min-w-9 items-center justify-center rounded-full px-1.5 font-mono text-xs font-extrabold shadow ${badge.className}`}
+                  aria-label={badge.srLabel}
+                  className={`flex h-9 min-w-9 items-center justify-center rounded-full px-1.5 font-mono text-xs font-extrabold ${badge.className}`}
                 >
                   {badge.text}
                 </span>
-                <span className="mt-1 font-mono text-[10px] font-semibold text-slate-400 tabular-nums">
+                <span className="mt-1 font-mono text-[11px] font-semibold text-[#64748B] tabular-nums">
                   {ball.ballLabel}
                 </span>
               </div>
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-semibold text-slate-200">
-                    {ball.bowler} <span className="font-normal text-slate-500">to</span>{' '}
+                  <div className="text-[13px] font-semibold text-[#172B4D]">
+                    {ball.bowler} <span className="font-normal text-[#64748B]">to</span>{' '}
                     {ball.batter}
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
-                    <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-slate-200">
+                  <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                    <span className="rounded-md bg-[#F4F5F7] px-1.5 py-0.5 font-semibold text-[#172B4D]">
                       {ball.scoreSummary}
                     </span>
-                    <span className="text-slate-600">#{ball.seq}</span>
                   </div>
                 </div>
 
                 {ball.commentary ? (
-                  <div className="mt-1.5 flex items-start gap-1.5">
-                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <p className="text-sm leading-snug text-slate-300">
-                      {ball.commentary}
-                      {ball.commentarySource && (
-                        <span className="ml-2 inline-block rounded bg-slate-800/80 px-1.5 py-0.5 align-middle font-mono text-[9px] uppercase tracking-wider text-slate-500">
-                          {ball.commentarySource}
-                        </span>
-                      )}
-                    </p>
-                  </div>
+                  <p className="mt-1 text-sm leading-relaxed text-[#475569]">
+                    {ball.commentary}
+                    {ball.commentarySource && (
+                      <span className="ml-2 inline-flex items-center gap-1 rounded bg-[#EFF6FF] px-1.5 py-0.5 align-middle font-mono text-[10px] font-medium text-[#2563EB]">
+                        <Sparkles className="h-2.5 w-2.5" />
+                        {ball.commentarySource === 'grounded-local' ? 'AI' : ball.commentarySource}
+                      </span>
+                    )}
+                  </p>
                 ) : (
-                  <div className="mt-2 flex items-center gap-2">
-                    <div className="h-3 w-48 animate-pulse rounded bg-slate-800" />
-                    <span className="text-[10px] text-slate-500">AI commentary...</span>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <div className="h-3 w-48 animate-pulse rounded bg-[#E2E8F0]" />
+                    <span className="text-[11px] text-[#64748B]">Generating commentary...</span>
                   </div>
                 )}
               </div>

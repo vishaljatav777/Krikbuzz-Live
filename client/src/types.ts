@@ -249,6 +249,39 @@ export interface AskResult {
   factsUsed: string[];
 }
 
+export type NotificationEventType =
+  | 'wicket'
+  | 'six'
+  | 'four'
+  | 'match_start'
+  | 'innings_break'
+  | 'second_innings_start'
+  | 'match_result'
+  | 'test';
+
+export interface NotificationPreferences {
+  userId: string;
+  wicket: boolean;
+  six: boolean;
+  four: boolean;
+  matchStart: boolean;
+  inningsBreak: boolean;
+  matchResult: boolean;
+  updatedAt: string;
+}
+
+export interface NotificationRecord {
+  id: number;
+  eventKey: string;
+  matchId: string;
+  eventType: NotificationEventType;
+  title: string;
+  body: string;
+  url: string;
+  deliveredCount: number;
+  createdAt: string;
+}
+
 export interface HealthInfo {
   status: string;
   instanceId: string;

@@ -5,9 +5,13 @@ import type {
   InningsSummaryRecord,
   LeaderboardEntry,
   MatchRecord,
+  NotificationEventType,
+  NotificationPreferences,
+  NotificationRecord,
   OverResultRecord,
   PredictionBucket,
   PredictionRecord,
+  PushSubscriptionRecord,
   UserRecord,
   UserRole,
 } from './types.js';
@@ -27,13 +31,14 @@ interface CounterDoc {
   value: number;
 }
 
-interface PushSubDoc {
-  userId: string | null;
-  endpoint: string;
-  p256dh: string | null;
-  auth: string | null;
-  createdAt: string;
-}
+const defaultAlerts = {
+  wicket: true,
+  six: true,
+  four: true,
+  matchStart: true,
+  inningsBreak: true,
+  matchResult: true,
+};
 
 export function isDuplicateKeyError(err: unknown): boolean {
   return (
@@ -56,7 +61,9 @@ export class AppDatabase {
   private readonly chatMessages: Collection<ChatMessageRecord>;
   private readonly inningsSummaries: Collection<InningsSummaryRecord>;
   private readonly overResults: Collection<OverResultRecord>;
-  private readonly pushSubscriptions: Collection<PushSubDoc>;
+  private readonly pushSubscriptions: Collection<PushSubscriptionRecord>;
+  private readonly notificationPreferences: Collection<NotificationPreferences>;
+  private readonly notifications: Collection<NotificationRecord & { userId?: string }>;
 
   private constructor(client: MongoClient, dbName: string) {
     this.client = client;
@@ -69,7 +76,9 @@ export class AppDatabase {
     this.chatMessages = this.db.collection<ChatMessageRecord>('chat_messages');
     this.inningsSummaries = this.db.collection<InningsSummaryRecord>('innings_summaries');
     this.overResults = this.db.collection<OverResultRecord>('over_results');
-    this.pushSubscriptions = this.db.collection<PushSubDoc>('push_subscriptions');
+    this.pushSubscriptions = this.db.collection<PushSubscriptionRecord>('push_subscriptions');
+    this.notificationPreferences = this.db.collection<NotificationPreferences>('notification_preferences');
+    this.notifications = this.db.collection<NotificationRecord & { userId?: string }>('notifications');
   }
 
   public static async connect(options: DbOptions): Promise<AppDatabase> {
@@ -142,6 +151,10 @@ export class AppDatabase {
       ),
 
       this.pushSubscriptions.createIndex({ endpoint: 1 }, { unique: true }),
+      this.pushSubscriptions.createIndex({ userId: 1 }),
+      this.notificationPreferences.createIndex({ userId: 1 }, { unique: true }),
+      this.notifications.createIndex({ eventKey: 1 }, { unique: true }),
+      this.notifications.createIndex({ id: -1 }),
     ]);
   }
 
@@ -150,13 +163,18 @@ export class AppDatabase {
     const adminEmail = options.adminEmail.toLowerCase();
     const existingAdmin = await this.getUserByEmail(adminEmail);
     if (!existingAdmin) {
-      await this.createUser({
-        id: 'user-admin-seed',
-        email: adminEmail,
-        name: options.adminName,
-        passwordHash: hashPassword(options.adminPassword),
-        role: 'admin',
-      });
+      // Both application instances can start against the same empty database.
+      await this.users.updateOne(
+        { id: 'user-admin-seed' },
+        { $setOnInsert: {
+          email: adminEmail,
+          name: options.adminName,
+          passwordHash: hashPassword(options.adminPassword),
+          role: 'admin',
+          createdAt: now,
+        } },
+        { upsert: true },
+      );
     }
 
     const indiaXI = [
@@ -211,11 +229,11 @@ export class AppDatabase {
           maxInnings: 2,
           powerplayOvers: ppOvers,
           ballColor: 'white',
-          toss: 'India won the toss and elected to bat first',
-          playingXI: { teamA: indiaXI, teamB: ausXI },
         },
         $setOnInsert: {
           id: 'demo',
+          toss: 'India won the toss and elected to bat first',
+          playingXI: { teamA: indiaXI, teamB: ausXI },
           title: 'India vs Australia',
           shortTitle: 'IND vs AUS',
           series: 'Krikbuzz Champions Series · T20 Demo',
@@ -337,17 +355,13 @@ export class AppDatabase {
   }
 
   async incrementMatchCycle(matchId: string): Promise<number> {
-    const updated = await this.matches.findOneAndUpdate(
-      { id: matchId },
-      { $inc: { currentCycle: 1 }, $set: { status: 'live' } },
-      { returnDocument: 'after', projection: { _id: 0 } },
-    );
+    const updated = await this.advanceMatch(matchId);
     return updated?.currentCycle ?? 1;
   }
 
-  async updateMatchFixture(
+  async advanceMatch(
     matchId: string,
-    fixture: Pick<
+    fixture?: Pick<
       MatchRecord,
       | 'title'
       | 'shortTitle'
@@ -363,7 +377,7 @@ export class AppDatabase {
   ): Promise<MatchRecord | null> {
     const updated = await this.matches.findOneAndUpdate(
       { id: matchId },
-      { $set: { ...fixture, status: 'live' } },
+      { $inc: { currentCycle: 1 }, $set: { ...fixture, status: 'live' } },
       { returnDocument: 'after', projection: { _id: 0 } },
     );
     return updated ?? null;
@@ -423,6 +437,20 @@ export class AppDatabase {
       .find({ matchId, cycle }, { projection: { _id: 0 } })
       .sort({ seq: 1 })
       .toArray();
+  }
+
+  async getRecentBallsForCycle(
+    matchId: string,
+    cycle: number,
+    limit = 24,
+    since = 0,
+  ): Promise<BallRecord[]> {
+    const docs = await this.balls
+      .find({ matchId, cycle, seq: { $gt: since } }, { projection: { _id: 0 } })
+      .sort({ seq: -1 })
+      .limit(limit)
+      .toArray();
+    return docs.reverse();
   }
 
   // ---- Predictions ----
@@ -731,29 +759,142 @@ export class AppDatabase {
       .toArray();
   }
 
-  // ---- Push Subscriptions (Bonus) ----
-  async savePushSubscription(input: {
-    userId: string | null;
+  // ---- Push Subscriptions, Preferences & Notification History ----
+  async upsertPushSubscription(input: {
+    userId: string;
     endpoint: string;
-    p256dh?: string;
-    auth?: string;
-  }): Promise<void> {
+    p256dh: string;
+    auth: string;
+    userAgent: string;
+    matchIds?: string[];
+  }): Promise<{ created: boolean; subscription: PushSubscriptionRecord }> {
     const now = new Date().toISOString();
-    await this.pushSubscriptions.updateOne(
-      { endpoint: input.endpoint },
-      {
-        $set: {
-          userId: input.userId,
-          p256dh: input.p256dh ?? null,
-          auth: input.auth ?? null,
+    const { endpoint, userId, ...details } = input;
+    const filter = { endpoint, userId };
+    const update = {
+      $set: { ...details, matchIds: input.matchIds ?? [], updatedAt: now },
+      $setOnInsert: { createdAt: now },
+    };
+    // The unique endpoint index and the owner filter protect concurrent registrations.
+    try {
+      const result = await this.pushSubscriptions.findOneAndUpdate(filter, update, {
+        upsert: true, returnDocument: 'after', projection: { _id: 0 }, includeResultMetadata: true,
+      });
+      return { created: Boolean(result.lastErrorObject?.upserted), subscription: result.value! };
+    } catch (err) {
+      if (!isDuplicateKeyError(err)) throw err;
+      const subscription = await this.pushSubscriptions.findOneAndUpdate(filter, update, {
+        returnDocument: 'after', projection: { _id: 0 },
+      });
+      if (subscription) return { created: false, subscription };
+      throw Object.assign(new Error('This push subscription belongs to another account.'), { statusCode: 403 });
+    }
+  }
+
+  async deletePushSubscription(userId: string, endpoint: string): Promise<boolean> {
+    const res = await this.pushSubscriptions.deleteOne({ userId, endpoint });
+    return res.deletedCount > 0;
+  }
+
+  async getUserPushSubscriptions(userId: string): Promise<PushSubscriptionRecord[]> {
+    return this.pushSubscriptions
+      .find({ userId }, { projection: { _id: 0 } })
+      .toArray();
+  }
+
+  async getAllPushSubscriptions(): Promise<PushSubscriptionRecord[]> {
+    return this.pushSubscriptions.find({}, { projection: { _id: 0 } }).toArray();
+  }
+
+  async getNotificationPreferences(userId: string): Promise<NotificationPreferences> {
+    const existing = await this.notificationPreferences.findOne(
+      { userId },
+      { projection: { _id: 0 } },
+    );
+    if (existing) return existing;
+    return {
+      userId,
+      ...defaultAlerts,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async saveNotificationPreferences(
+    userId: string,
+    prefs: Partial<Omit<NotificationPreferences, 'userId' | 'updatedAt'>>,
+  ): Promise<NotificationPreferences> {
+    // Apply only the changed fields, even when two devices save at once.
+    const updated = await this.notificationPreferences.findOneAndUpdate(
+      { userId },
+      [{
+        $replaceWith: {
+          $mergeObjects: [defaultAlerts, '$$ROOT', { $literal: { ...prefs, updatedAt: new Date().toISOString() } }],
         },
+      }],
+      { upsert: true, returnDocument: 'after', projection: { _id: 0 } },
+    );
+    return updated!;
+  }
+
+  async recordNotificationOnce(input: {
+    eventKey: string;
+    userId?: string;
+    matchId: string;
+    eventType: NotificationEventType;
+    title: string;
+    body: string;
+    url: string;
+    deliveredCount: number;
+  }): Promise<{ created: boolean; record: NotificationRecord }> {
+    const existing = await this.notifications.findOne(
+      { eventKey: input.eventKey },
+      { projection: { _id: 0 } },
+    );
+    if (existing) {
+      return { created: false, record: existing };
+    }
+
+    const id = await this.nextCounter('notification_id');
+    const now = new Date().toISOString();
+    const res = await this.notifications.updateOne(
+      { eventKey: input.eventKey },
+      {
         $setOnInsert: {
-          endpoint: input.endpoint,
+          id,
+          eventKey: input.eventKey,
+          ...(input.userId && { userId: input.userId }),
+          matchId: input.matchId,
+          eventType: input.eventType,
+          title: input.title,
+          body: input.body,
+          url: input.url,
+          deliveredCount: input.deliveredCount,
           createdAt: now,
         },
       },
       { upsert: true },
     );
+
+    const saved = await this.notifications.findOne(
+      { eventKey: input.eventKey },
+      { projection: { _id: 0 } },
+    );
+    return { created: res.upsertedCount > 0, record: saved! };
+  }
+
+  async updateNotificationDeliveredCount(id: number, deliveredCount: number): Promise<void> {
+    await this.notifications.updateOne({ id }, { $set: { deliveredCount } });
+  }
+
+  async listRecentNotifications(userId: string, limit = 30): Promise<NotificationRecord[]> {
+    return this.notifications
+      .find(
+        { $or: [{ eventType: { $ne: 'test' } }, { userId }] },
+        { projection: { _id: 0, userId: 0 } },
+      )
+      .sort({ id: -1 })
+      .limit(limit)
+      .toArray();
   }
 
   async close(): Promise<void> {

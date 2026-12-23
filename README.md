@@ -76,7 +76,7 @@ cp .env.example .env
 # 3. Build client + server
 npm run build
 
-# 4. Run full automated test suite (uses MONGODB_URI if set, else mongodb-memory-server)
+# 4. Run automated checks (temporary MongoDB by default, TEST_MONGODB_URI overrides the contract suite)
 npm test
 
 # 5. Start production server (API + WS + Simulator + built PWA)
@@ -96,6 +96,8 @@ npm run dev:client
 ```
 
 ### Multi-Instance Scaling with MongoDB + Redis (G1)
+
+Set `JWT_SECRET` and `ADMIN_PASSWORD` in the project root `.env` before starting Compose. Both instances use the same credentials. Nginx sends simulator commands and prediction submissions to `app-1` so they run in order.
 
 ```bash
 docker compose up --build
@@ -126,10 +128,12 @@ All configuration is documented in [.env.example](./.env.example):
 | `MONGODB_URI` | *(required)* | MongoDB connection URI (local or Atlas) |
 | `MONGODB_DB_NAME` | `krikbuzz_live` | MongoDB database name |
 | `CORS_ORIGIN` | `*` | Allowed CORS origins (comma-separated in prod) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.live` / `Admin@1234` | Seeded demo admin account |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.live` / `Admin@1234` in development | Initial admin account. A password is required in production. |
 | `SIMULATOR_ENABLED` | `true` | Auto-run ball simulator for `demo` |
 | `SIMULATOR_INTERVAL_MS` | `2500` | Delay between simulated deliveries (ms) |
-| `SIMULATOR_OVERS_PER_INNINGS` | `5` | Overs per innings before auto-loop |
+| `SIMULATOR_OVERS_PER_INNINGS` | `20` | Overs per innings before auto-loop |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | *(empty)* | Optional key pair for desktop push notifications |
+| `VAPID_SUBJECT` | `mailto:admin@krikbuzz.live` | Contact address for the push service |
 | `REDIS_URL` | *(empty)* | Enables Redis pub/sub multi-instance WS scaling |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | *(empty)* | Optional LLM provider key (priority: Gemini → Groq → OpenRouter) |
 | `AI_TIMEOUT_MS` | `6000` | External LLM timeout before grounded local fallback |
@@ -145,7 +149,7 @@ All configuration is documented in [.env.example](./.env.example):
 | **Admin** (seeded on boot) | `admin@krikbuzz.live` | `Admin@1234` | Full access including Admin Simulator panel & `POST /api/matches/:id/simulate` |
 | **Fan** | Sign up in UI or `POST /api/auth/signup` | Any (min 6 chars) | Predictions, leaderboard, rate-limited & moderated fan chat, Ask the match |
 
-*(Override the seeded admin credentials anytime via `ADMIN_EMAIL` and `ADMIN_PASSWORD` environment variables.)*
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before the first startup. Changing them later does not update an existing database account.
 
 ---
 
@@ -153,7 +157,6 @@ All configuration is documented in [.env.example](./.env.example):
 
 Run `npm test` to execute unit, contract, and realtime integration tests against MongoDB:
 
-- `17 / 17` tests passing (`0` failures)
 - **50-client WS fan-out**: all 50 concurrent WebSocket clients receive every simulated delivery well under 1 second
 - **Reconnect replay**: reconnecting with `?matchId=demo&since=<seq>` delivers every missed ball strictly ascending before live balls with zero gaps or duplicates
 - **Auth & RBAC**: verifies `401` unauth, `403` fan, `200` admin on `/simulate`, duplicate email `409`, wrong password `401`, no password hash leak, no role escalation on signup

@@ -114,6 +114,25 @@ export function formatBallLabel(
   return { over, ballInOver, ballLabel: base };
 }
 
+export function nextBatters(balls: BallRecord[], legalBalls: number, lineup: string[]): [string, string] {
+  const last = balls.at(-1);
+  if (!last) return [lineup[0] ?? '', lineup[1] ?? ''];
+
+  let striker = last.batter;
+  let partner = last.nonStriker;
+  if (last.wicket) {
+    const batted = new Set(balls.flatMap((ball) => [ball.batter, ball.nonStriker]));
+    const incoming = lineup.find((name) => !batted.has(name)) ?? '';
+    if (last.dismissedBatter === partner) partner = incoming;
+    else striker = incoming;
+  }
+
+  // A wide or no-ball includes one penalty run that does not change ends.
+  const runningRuns = last.totalRuns - (last.legal ? 0 : 1);
+  const endOfOver = last.legal && legalBalls % 6 === 0;
+  return (runningRuns % 2 === 1) !== endOfOver ? [partner, striker] : [striker, partner];
+}
+
 function buildInningsScoreboard(
   innings: 1 | 2,
   balls: BallRecord[],
@@ -121,6 +140,7 @@ function buildInningsScoreboard(
   defaultBowlingTeam: string,
   oversPerInnings: number,
   target: number | null,
+  lineup: string[],
   powerplayOvers = 0,
 ): InningsScoreboard {
   let runs = 0;
@@ -269,23 +289,27 @@ function buildInningsScoreboard(
     }
   }
 
-  // Compute derived rates and active flags
+  const maxBalls = oversPerInnings * 6;
+  const completed =
+    wickets >= 10 || legalBalls >= maxBalls || (target !== null && runs >= target);
+  const [striker, partner] = nextBatters(balls, legalBalls, lineup);
+  if (lastBall && !completed) {
+    if (striker) ensureBatter(striker);
+    if (partner) ensureBatter(partner);
+  }
+
   const batters = Array.from(batterMap.values()).map((b) => ({
     ...b,
     strikeRate: b.balls > 0 ? Number(((b.runs * 100) / b.balls).toFixed(1)) : 0,
-    onStrike: Boolean(lastBall && !b.out && b.name === lastBall.batter),
+    onStrike: !completed && !b.out && b.name === striker,
   }));
 
   const bowlers = Array.from(bowlerMap.values()).map((bw) => ({
     ...bw,
     overs: formatOvers(bw.legalBalls),
     economy: computeRunRate(bw.runs, bw.legalBalls),
-    active: Boolean(lastBall && bw.name === lastBall.bowler),
+    active: !completed && bw.name === lastBall?.bowler,
   }));
-
-  const maxBalls = oversPerInnings * 6;
-  const completed =
-    wickets >= 10 || legalBalls >= maxBalls || (target !== null && runs >= target);
 
   return {
     innings,
@@ -357,6 +381,7 @@ export function computeScoreboard(match: MatchRecord, cycleBalls: BallRecord[]):
     match.teamB,
     match.oversPerInnings,
     null,
+    match.playingXI?.teamA.map((p) => p.name) ?? [],
     ppOvers,
   );
   const target = inn1.completed ? inn1.runs + 1 : null;
@@ -367,6 +392,7 @@ export function computeScoreboard(match: MatchRecord, cycleBalls: BallRecord[]):
     match.teamA,
     match.oversPerInnings,
     target,
+    match.playingXI?.teamB.map((p) => p.name) ?? [],
     ppOvers,
   );
 
@@ -406,8 +432,8 @@ export function computeScoreboard(match: MatchRecord, cycleBalls: BallRecord[]):
   // Partnership since last wicket in active innings
   let partnershipRuns = 0;
   let partnershipBalls = 0;
-  let pBatter1 = activeBalls[activeBalls.length - 1]?.batter ?? '';
-  let pBatter2 = activeBalls[activeBalls.length - 1]?.nonStriker ?? '';
+  const pBatter1 = activeInn.batters.find((b) => b.onStrike)?.name ?? '';
+  const pBatter2 = activeInn.batters.find((b) => !b.out && !b.onStrike)?.name ?? '';
   for (let i = activeBalls.length - 1; i >= 0; i -= 1) {
     const b = activeBalls[i];
     if (b.wicket) break;

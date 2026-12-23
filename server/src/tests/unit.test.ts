@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import {
   bucketForRuns,
   buildFactSheet,
@@ -62,6 +63,15 @@ function makeBall(overrides: Partial<BallRecord>): BallRecord {
     ...overrides,
   };
 }
+
+describe('Production configuration', () => {
+  it('rejects missing credentials and locates the client build from the project root', () => {
+    const production = { nodeEnv: 'production', jwtSecret: 'example-test-key', adminPassword: 'example-test-password' };
+    assert.throws(() => loadConfig({ ...production, jwtSecret: ' ' }), /JWT_SECRET/);
+    assert.throws(() => loadConfig({ ...production, adminPassword: '' }), /ADMIN_PASSWORD/);
+    assert.equal(loadConfig(production).clientDistPath, path.resolve('client', 'dist'));
+  });
+});
 
 describe('Cricket scoring engine', () => {
   it('formats overs from legal balls only', () => {
@@ -135,6 +145,22 @@ describe('Cricket scoring engine', () => {
     const balls = [makeBall({ seq: 1, innings: 1, over: 1, legal: false, extraType: 'wide', extras: 1, totalRuns: 1 })];
     assert.equal(isOverLocked(balls, 1, 1, sampleMatch).locked, true);
     assert.equal(isOverLocked(balls, 1, 2, sampleMatch).locked, false);
+  });
+
+  it('marks the next striker after running, changing ends, and replacing a dismissed batter', () => {
+    const match = { ...sampleMatch, playingXI: {
+      teamA: ['Rohit Sharma', 'Virat Kohli', 'Suryakumar Yadav'].map((name) => ({ name, role: 'Batter' })),
+      teamB: [],
+    } };
+    const striker = (balls: BallRecord[]) => computeScoreboard(match, balls)
+      .inningsList[0].batters.find((b) => b.onStrike)?.name;
+    assert.equal(striker([makeBall({ totalRuns: 1, runsOffBat: 1 })]), 'Virat Kohli');
+    assert.equal(striker([makeBall({ legal: false, extraType: 'wide', totalRuns: 1, extras: 1 })]), 'Rohit Sharma');
+    assert.equal(striker([makeBall({ legal: false, extraType: 'wide', totalRuns: 2, extras: 2 })]), 'Virat Kohli');
+    assert.equal(striker([makeBall({ wicket: true, wicketType: 'caught' })]), 'Suryakumar Yadav');
+    const dots = Array.from({ length: 5 }, (_, i) => makeBall({ seq: i + 1 }));
+    assert.equal(striker([...dots, makeBall({ seq: 6 })]), 'Virat Kohli');
+    assert.equal(striker([...dots, makeBall({ seq: 6, totalRuns: 1, runsOffBat: 1 })]), 'Rohit Sharma');
   });
 
   it('tracks bowler maidens (dots/leg-byes only), powerplay, and supports T10/T20/ODI/TEST configs', () => {

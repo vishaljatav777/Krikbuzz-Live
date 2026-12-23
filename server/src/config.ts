@@ -1,9 +1,10 @@
 import dotenv from 'dotenv';
-import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-// Load root .env when running inside server/ workspace, then local .env if present
-dotenv.config({ path: path.resolve(process.cwd(), '..', '.env') });
-dotenv.config();
+// Both server/src and server/dist are two levels below the project root.
+const projectRoot = new URL('../../', import.meta.url);
+dotenv.config({ path: fileURLToPath(new URL('.env', projectRoot)) });
+dotenv.config({ path: fileURLToPath(new URL('server/.env', projectRoot)) });
 
 export interface AppConfig {
   port: number;
@@ -19,6 +20,9 @@ export interface AppConfig {
   simulatorIntervalMs: number;
   simulatorOversPerInnings: number;
   redisUrl: string;
+  vapidPublicKey: string;
+  vapidPrivateKey: string;
+  vapidSubject: string;
   geminiApiKey: string;
   geminiModel: string;
   groqApiKey: string;
@@ -31,31 +35,35 @@ export interface AppConfig {
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
-  const defaultClientDist = path.resolve(process.cwd(), '..', 'client', 'dist');
-  const nodeEnv = process.env.NODE_ENV ?? 'development';
-  const rawJwtSecret = (process.env.JWT_SECRET ?? '').trim();
+  const defaultClientDist = fileURLToPath(new URL('client/dist', projectRoot));
+  const nodeEnv = overrides.nodeEnv ?? process.env.NODE_ENV ?? 'development';
+  const rawJwtSecret = (overrides.jwtSecret ?? process.env.JWT_SECRET ?? '').trim();
+  const adminPassword = overrides.adminPassword ?? process.env.ADMIN_PASSWORD;
   const mongodbUri = (overrides.mongodbUri ?? process.env.MONGODB_URI ?? '').trim();
 
-  if (nodeEnv === 'production' && !rawJwtSecret && !overrides.jwtSecret) {
-    console.warn(
-      '[Config] WARNING: JWT_SECRET is not set in production. Set a strong random secret via environment variable.',
-    );
+  if (nodeEnv === 'production' && !rawJwtSecret) {
+    throw new Error('JWT_SECRET is required in production.');
+  }
+  if (nodeEnv === 'production' && !adminPassword?.trim()) {
+    throw new Error('ADMIN_PASSWORD is required in production.');
   }
 
   return {
     port: Number(process.env.PORT ?? 3000),
     nodeEnv,
-    jwtSecret: rawJwtSecret || 'krikbuzz-local-dev-only-jwt-secret',
     mongodbUri,
     mongodbDbName: (process.env.MONGODB_DB_NAME ?? 'krikbuzz_live').trim(),
     corsOrigin: process.env.CORS_ORIGIN ?? '*',
     adminEmail: process.env.ADMIN_EMAIL ?? 'admin@krikbuzz.live',
-    adminPassword: process.env.ADMIN_PASSWORD ?? 'Admin@1234',
+    adminPassword: adminPassword || 'Admin@1234',
     adminName: process.env.ADMIN_NAME ?? 'Match Admin',
     simulatorEnabled: (process.env.SIMULATOR_ENABLED ?? 'true').toLowerCase() !== 'false',
     simulatorIntervalMs: Math.max(500, Number(process.env.SIMULATOR_INTERVAL_MS ?? 2500)),
     simulatorOversPerInnings: Math.max(1, Number(process.env.SIMULATOR_OVERS_PER_INNINGS ?? 20)),
     redisUrl: (process.env.REDIS_URL ?? '').trim(),
+    vapidPublicKey: (process.env.VAPID_PUBLIC_KEY ?? '').trim(),
+    vapidPrivateKey: (process.env.VAPID_PRIVATE_KEY ?? '').trim(),
+    vapidSubject: (process.env.VAPID_SUBJECT ?? 'mailto:admin@krikbuzz.live').trim(),
     geminiApiKey: (process.env.GEMINI_API_KEY ?? '').trim(),
     geminiModel: process.env.GEMINI_MODEL ?? 'gemini-2.0-flash',
     groqApiKey: (process.env.GROQ_API_KEY ?? '').trim(),
@@ -66,5 +74,6 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     clientDistPath: defaultClientDist,
     instanceId: process.env.INSTANCE_ID ?? `kb-${process.pid}-${Math.random().toString(36).slice(2, 6)}`,
     ...overrides,
+    jwtSecret: rawJwtSecret || 'krikbuzz-local-dev-only-jwt-secret',
   };
 }

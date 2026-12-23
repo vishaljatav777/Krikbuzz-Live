@@ -20,6 +20,7 @@ import { MatchEventBus } from './services/bus.js';
 import { BallSimulator, type SimulateInput } from './services/simulator.js';
 import { SlidingWindowRateLimiter } from './services/rateLimit.js';
 import { WsHub } from './services/wsHub.js';
+import { PushNotificationService } from './services/push.js';
 import type { UserPublic } from './types.js';
 
 export interface AppInstance {
@@ -30,6 +31,7 @@ export interface AppInstance {
   wsHub: WsHub;
   simulator: BallSimulator;
   ai: AiService;
+  push: PushNotificationService;
   close: () => Promise<void>;
 }
 
@@ -45,6 +47,7 @@ const loginSchema = z.object({
 });
 
 const predictionSchema = z.object({
+  cycle: z.number().int().positive().optional(),
   innings: z.coerce.number().int().min(1).max(2),
   over: z.coerce.number().int().min(1),
   bucket: z.string().refine(isValidBucket, {
@@ -74,6 +77,29 @@ const simulateSchema = z
   })
   .optional();
 
+const pushSubscribeSchema = z.object({
+  endpoint: z.string().trim().url('Valid push subscription endpoint URL is required').max(2048)
+    .refine((value) => URL.canParse(value) && new URL(value).protocol === 'https:', 'Push requires an HTTPS endpoint.'),
+  keys: z.object({
+    p256dh: z.string().trim().min(10, 'Subscription p256dh key is required').max(512),
+    auth: z.string().trim().min(6, 'Subscription auth key is required').max(256),
+  }),
+  matchIds: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+});
+
+const pushUnsubscribeSchema = z.object({
+  endpoint: z.string().trim().min(1, 'Subscription endpoint is required').max(2048),
+});
+
+const notificationPrefsSchema = z.object({
+  wicket: z.boolean().optional(),
+  six: z.boolean().optional(),
+  four: z.boolean().optional(),
+  matchStart: z.boolean().optional(),
+  inningsBreak: z.boolean().optional(),
+  matchResult: z.boolean().optional(),
+});
+
 function toPublicUser(user: {
   id: string;
   email: string;
@@ -102,17 +128,24 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
 
   const bus = new MatchEventBus(config.redisUrl, config.instanceId);
   const ai = new AiService(config);
+  const push = new PushNotificationService(db, {
+    vapidPublicKey: config.vapidPublicKey,
+    vapidPrivateKey: config.vapidPrivateKey,
+    vapidSubject: config.vapidSubject,
+  });
   const simulator = new BallSimulator(
     db,
     bus,
     ai,
     config.simulatorIntervalMs,
     config.simulatorEnabled,
+    push,
   );
 
   // M5: 5 messages per 10 seconds per user
   const chatRateLimiter = new SlidingWindowRateLimiter(5, 10_000);
   const askRateLimiter = new SlidingWindowRateLimiter(30, 60_000);
+  const testPushRateLimiter = new SlidingWindowRateLimiter(3, 60_000);
 
   const { requireAuth, optionalAuth, requireAdmin } = createAuthMiddleware(
     config.jwtSecret,
@@ -272,7 +305,7 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
         db.getInningsSummariesForCycle(match.id, match.currentCycle),
       ]);
       const scoreboard = computeScoreboard(match, cycleBalls);
-      res.json({ match, scoreboard, inningsSummaries });
+      res.json({ match, scoreboard, inningsSummaries, recentBalls: cycleBalls.slice(-24) });
     } catch (err) {
       next(err);
     }
@@ -289,19 +322,22 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
 
       const rawSince = req.query.since;
       const since = rawSince !== undefined ? Number(rawSince) : 0;
-      if (!Number.isFinite(since) || since < 0) {
+      if (!Number.isSafeInteger(since) || since < 0 || Array.isArray(rawSince)) {
         res.status(400).json({ error: 'Query parameter `since` must be a non-negative integer.' });
         return;
       }
 
       const rawLimit = req.query.limit;
-      const limit =
-        rawLimit !== undefined ? Math.min(1000, Math.max(1, Number(rawLimit) || 500)) : 500;
+      const limit = Math.min(1000, Math.max(1, Math.floor(Number(rawLimit) || 500)));
+      const currentCycleOnly = req.query.cycle === 'current';
+
       const [balls, lastSeq] = await Promise.all([
-        db.getBallsSince(matchId, Math.floor(since), limit),
+        currentCycleOnly
+          ? db.getRecentBallsForCycle(matchId, match.currentCycle, Math.min(limit, 100), since)
+          : db.getBallsSince(matchId, since, limit),
         db.getMaxSeq(matchId),
       ]);
-      res.json({ balls, lastSeq });
+      res.json({ balls, lastSeq, cycle: match.currentCycle });
     } catch (err) {
       next(err);
     }
@@ -311,12 +347,6 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
   app.post('/api/matches/:id/predictions', requireAuth, async (req: AuthedRequest, res, next) => {
     try {
       const matchId = String(req.params.id);
-      const match = await db.getMatch(matchId);
-      if (!match) {
-        res.status(404).json({ error: 'Match not found.' });
-        return;
-      }
-
       const parsed = predictionSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -326,29 +356,42 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
       }
 
       const { innings, over, bucket } = parsed.data;
-      if (over > match.oversPerInnings) {
-        res.status(400).json({
-          error: `Over must be between 1 and ${match.oversPerInnings} for this match.`,
+      await simulator.runForMatch(matchId, async () => {
+        const match = await db.getMatch(matchId);
+        if (!match) {
+          res.status(404).json({ error: 'Match not found.' });
+          return;
+        }
+
+        if (over > match.oversPerInnings) {
+          res.status(400).json({
+            error: `Over must be between 1 and ${match.oversPerInnings} for this match.`,
+          });
+          return;
+        }
+
+        if (parsed.data.cycle !== undefined && parsed.data.cycle !== match.currentCycle) {
+          res.status(409).json({ error: 'A new match has started. Refresh before predicting.' });
+          return;
+        }
+
+        const cycleBalls = await db.getBallsForCycle(matchId, match.currentCycle);
+        const lock = isOverLocked(cycleBalls, innings as 1 | 2, over, match);
+        if (lock.locked) {
+          res.status(409).json({ error: lock.reason ?? 'This over is locked for predictions.' });
+          return;
+        }
+
+        const prediction = await db.createPrediction({
+          matchId,
+          cycle: match.currentCycle,
+          userId: req.user!.id,
+          innings: innings as 1 | 2,
+          over,
+          bucket,
         });
-        return;
-      }
-
-      const cycleBalls = await db.getBallsForCycle(matchId, match.currentCycle);
-      const lock = isOverLocked(cycleBalls, innings as 1 | 2, over, match);
-      if (lock.locked) {
-        res.status(409).json({ error: lock.reason ?? 'This over is locked for predictions.' });
-        return;
-      }
-
-      const prediction = await db.createPrediction({
-        matchId,
-        cycle: match.currentCycle,
-        userId: req.user!.id,
-        innings: innings as 1 | 2,
-        over,
-        bucket,
+        res.status(201).json({ prediction });
       });
-      res.status(201).json({ prediction });
     } catch (err) {
       if (isDuplicateKeyError(err)) {
         res.status(409).json({
@@ -395,7 +438,7 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
         res.status(404).json({ error: 'Match not found.' });
         return;
       }
-      const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 40) || 40));
+      const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 40)));
       const overs = await db.getOverResults(matchId, limit);
       res.json({ overs });
     } catch (err) {
@@ -411,7 +454,7 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
         res.status(404).json({ error: 'Match not found.' });
         return;
       }
-      const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 50) || 50));
+      const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 50)));
       const messages = await db.getRecentChatMessages(matchId, limit);
       res.json({ messages });
     } catch (err) {
@@ -538,20 +581,19 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
       const action = payload.action ?? 'step';
 
       if (action === 'start') {
-        simulator.start();
+        simulator.start(matchId);
         res.json({ status: 'running', simulatorRunning: true });
         return;
       }
 
       if (action === 'stop') {
-        simulator.stop();
+        simulator.stop(matchId);
         res.json({ status: 'stopped', simulatorRunning: false });
         return;
       }
 
       if (action === 'reset') {
-        const { cycle } = await simulator.resetMatch(matchId);
-        const freshMatch = (await db.getMatch(matchId))!;
+        const { cycle, match: freshMatch } = await simulator.resetMatch(matchId);
         res.json({
           status: 'reset',
           cycle,
@@ -576,7 +618,7 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
       const updatedMatch = (await db.getMatch(matchId))!;
       const updatedCycleBalls = await db.getBallsForCycle(matchId, updatedMatch.currentCycle);
       const scoreboard = computeScoreboard(updatedMatch, updatedCycleBalls);
-      res.json({ ball, scoreboard, simulatorRunning: simulator.isRunning() });
+      res.json({ ball, scoreboard, simulatorRunning: simulator.isRunning(matchId) });
     } catch (err) {
       next(err);
     }
@@ -639,21 +681,129 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
     }
   });
 
-  // ---- Push subscription endpoint (Bonus) ----
-  app.post('/api/notifications/subscribe', optionalAuth, async (req: AuthedRequest, res, next) => {
+  // ---- Web Push Notifications (VAPID, Authenticated) ----
+  app.get('/api/notifications/public-key', (_req, res) => {
+    res.json({
+      configured: push.isConfigured(),
+      publicKey: push.getPublicKey(),
+    });
+  });
+
+  app.get('/api/notifications', requireAuth, async (req: AuthedRequest, res, next) => {
     try {
-      const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
-      if (!endpoint) {
-        res.status(400).json({ error: 'Push subscription endpoint is required.' });
+      const [notifications, subs, preferences] = await Promise.all([
+        db.listRecentNotifications(req.user!.id, 30),
+        db.getUserPushSubscriptions(req.user!.id),
+        db.getNotificationPreferences(req.user!.id),
+      ]);
+      res.json({
+        notifications,
+        subscriptionCount: subs.length,
+        endpoints: subs.map((s) => s.endpoint),
+        vapidConfigured: push.isConfigured(),
+        preferences,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/notifications/preferences', requireAuth, async (req: AuthedRequest, res, next) => {
+    try {
+      const preferences = await db.getNotificationPreferences(req.user!.id);
+      res.json({ preferences });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/notifications/preferences', requireAuth, async (req: AuthedRequest, res, next) => {
+    try {
+      const parsed = notificationPrefsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message ?? 'Invalid notification preferences.',
+        });
         return;
       }
-      await db.savePushSubscription({
-        userId: req.user?.id ?? null,
-        endpoint,
-        p256dh: req.body?.keys?.p256dh,
-        auth: req.body?.keys?.auth,
+      const preferences = await db.saveNotificationPreferences(req.user!.id, parsed.data);
+      res.json({ preferences });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/notifications/subscribe', requireAuth, async (req: AuthedRequest, res, next) => {
+    try {
+      const parsed = pushSubscribeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message ?? 'Invalid push subscription payload.',
+        });
+        return;
+      }
+      const userAgent = String(req.headers['user-agent'] ?? 'unknown').slice(0, 200);
+      const { created, subscription } = await db.upsertPushSubscription({
+        userId: req.user!.id,
+        endpoint: parsed.data.endpoint,
+        p256dh: parsed.data.keys.p256dh,
+        auth: parsed.data.keys.auth,
+        userAgent,
+        matchIds: parsed.data.matchIds,
       });
-      res.status(201).json({ subscribed: true });
+      res.status(created ? 201 : 200).json({
+        subscribed: true,
+        created,
+        endpoint: subscription.endpoint,
+      });
+    } catch (err) {
+      const statusCode = (err as { statusCode?: number }).statusCode;
+      if (statusCode === 403) {
+        res.status(403).json({ error: (err as Error).message });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post('/api/notifications/unsubscribe', requireAuth, async (req: AuthedRequest, res, next) => {
+    try {
+      const parsed = pushUnsubscribeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message ?? 'Invalid unsubscribe payload.',
+        });
+        return;
+      }
+      const removed = await db.deletePushSubscription(req.user!.id, parsed.data.endpoint);
+      res.json({ unsubscribed: true, removed });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/notifications/test', requireAuth, async (req: AuthedRequest, res, next) => {
+    try {
+      const rate = testPushRateLimiter.check(req.user!.id);
+      if (!rate.allowed) {
+        res.status(429).json({
+          error: 'Too many test notifications. Please wait a minute and try again.',
+          retryAfterMs: rate.retryAfterMs,
+        });
+        return;
+      }
+      const matchId =
+        typeof req.body?.matchId === 'string' && req.body.matchId.trim()
+          ? req.body.matchId.trim()
+          : 'demo';
+      const result = await push.sendTestNotification(req.user!.id, matchId);
+      if (!result.configured) {
+        res.status(503).json({
+          error: 'Web Push VAPID keys are not configured on the server.',
+        });
+        return;
+      }
+      res.json(result);
     } catch (err) {
       next(err);
     }
@@ -679,6 +829,12 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
       res: express.Response,
       _next: express.NextFunction,
     ) => {
+      const errorType = (err as { type?: string }).type;
+      if (errorType === 'entity.parse.failed' || errorType === 'entity.too.large') {
+        const tooLarge = errorType === 'entity.too.large';
+        res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'Request body too large.' : 'Invalid JSON body.' });
+        return;
+      }
       console.error('[API Error]', err);
       res.status(500).json({ error: 'Internal server error.' });
     },
@@ -691,5 +847,5 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
     await db.close();
   };
 
-  return { app, server, db, bus, wsHub, simulator, ai, close };
+  return { app, server, db, bus, wsHub, simulator, ai, push, close };
 }

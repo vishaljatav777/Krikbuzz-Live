@@ -323,10 +323,70 @@ export interface MatchResetWsMessage {
 export interface SnapshotWsMessage {
   type: 'snapshot';
   matchId: string;
+  match: MatchRecord;
+  recentBalls: BallRecord[];
   replayedCount: number;
   lastSeq: number;
   scoreboard: Scoreboard;
   inningsSummaries: InningsSummaryRecord[];
+}
+
+export type NotificationEventType =
+  | 'wicket'
+  | 'six'
+  | 'four'
+  | 'match_start'
+  | 'innings_break'
+  | 'second_innings_start'
+  | 'match_result'
+  | 'test';
+
+export interface NotificationPreferences {
+  userId: string;
+  wicket: boolean;
+  six: boolean;
+  four: boolean;
+  matchStart: boolean;
+  inningsBreak: boolean;
+  matchResult: boolean;
+  updatedAt: string;
+}
+
+export interface PushSubscriptionRecord {
+  userId: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  userAgent: string;
+  matchIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotificationRecord {
+  id: number;
+  eventKey: string;
+  matchId: string;
+  eventType: NotificationEventType;
+  title: string;
+  body: string;
+  url: string;
+  deliveredCount: number;
+  createdAt: string;
+}
+
+export interface PushPayload {
+  title: string;
+  body: string;
+  icon: string;
+  badge: string;
+  tag: string;
+  data: {
+    matchId: string;
+    eventType: NotificationEventType;
+    url: string;
+    timestamp: number;
+  };
 }
 
 export type WsEvent =

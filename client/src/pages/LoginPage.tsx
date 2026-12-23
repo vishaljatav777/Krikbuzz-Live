@@ -27,21 +27,21 @@ export function LoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md py-8">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-6 shadow-2xl">
+    <div className="mx-auto max-w-md py-10">
+      <div className="kb-card p-7">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 ring-1 ring-emerald-500/30">
-            <Shield className="h-5 w-5 text-emerald-400" />
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[#EFF6FF]">
+            <Shield className="h-5 w-5 text-[#2563EB]" />
           </div>
-          <h1 className="text-xl font-extrabold text-white">Log in to Krikbuzz Live</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Predict overs, climb the leaderboard, and join live fan chat.
+          <h1 className="font-display text-xl font-extrabold text-[#172B4D]">Log in to Krikbuzz Live</h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Access predictions, fan chat, and desktop match alerts.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="login-email" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <label htmlFor="login-email" className="mb-1 block text-xs font-bold uppercase tracking-wider text-[#64748B]">
               Email
             </label>
             <input
@@ -52,12 +52,12 @@ export function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="fan@example.com"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#172B4D] placeholder-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
             />
           </div>
 
           <div>
-            <label htmlFor="login-password" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <label htmlFor="login-password" className="mb-1 block text-xs font-bold uppercase tracking-wider text-[#64748B]">
               Password
             </label>
             <input
@@ -68,12 +68,12 @@ export function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Your password"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#172B4D] placeholder-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
             />
           </div>
 
           {error && (
-            <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200">
+            <div role="alert" className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#B91C1C]">
               {error}
             </div>
           )}
@@ -81,16 +81,16 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-400 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 disabled:opacity-60"
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             Log in
           </button>
         </form>
 
-        <p className="mt-5 text-center text-xs text-slate-400">
+        <p className="mt-5 text-center text-xs text-[#64748B]">
           New to Krikbuzz Live?{' '}
-          <Link to="/signup" className="font-semibold text-emerald-400 hover:underline">
+          <Link to="/signup" className="font-bold text-[#2563EB] hover:underline">
             Create a fan account
           </Link>
         </p>
@@ -98,4 +98,3 @@ export function LoginPage() {
     </div>
   );
 }
-

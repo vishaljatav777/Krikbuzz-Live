@@ -1,12 +1,14 @@
 import type { AppDatabase } from '../db.js';
 import type { MatchEventBus } from './bus.js';
 import type { AiService } from './ai.js';
+import type { PushNotificationService } from './push.js';
 import {
   bucketForRuns,
   computeScoreboard,
   formatBallLabel,
   formatOvers,
   getOverRunTotal,
+  nextBatters,
   scorePrediction,
 } from '../cricket.js';
 import type { BallRecord, ExtraType, MatchRecord, WicketType } from '../types.js';
@@ -215,18 +217,13 @@ export interface SimulateInput {
 
 interface MatchRuntimeState {
   cycle: number;
-  innings: 1 | 2;
-  strikerIdx: number;
-  nonStrikerIdx: number;
-  nextBatterIdx: number;
   cooldownTicks: number;
   inningsBreakTicks: number;
 }
 
 export class BallSimulator {
-  private timer: NodeJS.Timeout | null = null;
-  private running = false;
-  private tickInFlight = false;
+  private readonly timers = new Map<string, NodeJS.Timeout>();
+  private readonly pending = new Map<string, Promise<void>>();
   private readonly states = new Map<string, MatchRuntimeState>();
   private readonly commentaryInFlight = new Set<string>();
 
@@ -236,159 +233,86 @@ export class BallSimulator {
     private readonly ai: AiService,
     private readonly intervalMs: number,
     autoStart = true,
+    private readonly push?: PushNotificationService,
   ) {
     if (autoStart) {
       this.start();
     }
   }
 
-  public isRunning(): boolean {
-    return this.running;
+  public isRunning(matchId?: string): boolean {
+    return matchId === undefined ? this.timers.size > 0 : this.timers.has(matchId);
   }
 
-  public start(): void {
-    if (this.running) return;
-    this.running = true;
-    this.timer = setInterval(() => {
-      if (this.tickInFlight) return;
-      this.tickInFlight = true;
-      void this.tick('demo')
-        .catch((err) => {
-          console.error('[Simulator] Tick error:', err);
-        })
-        .finally(() => {
-          this.tickInFlight = false;
-        });
+  public start(matchId = 'demo'): void {
+    if (this.timers.has(matchId)) return;
+    const timer = setInterval(() => {
+      if (this.pending.has(matchId)) return;
+      void this.runForMatch(matchId, () => this.tick(matchId)).catch((err) => {
+        console.error('[Simulator] Tick error:', err);
+      });
     }, this.intervalMs);
-    this.timer.unref();
+    this.timers.set(matchId, timer);
+    timer.unref();
   }
 
-  public stop(): void {
-    this.running = false;
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
+  public stop(matchId?: string): void {
+    for (const [id, timer] of this.timers) {
+      if (matchId !== undefined && id !== matchId) continue;
+      clearInterval(timer);
+      this.timers.delete(id);
     }
   }
 
-  public async resetMatch(
+  // Serialize each match's read/modify/write operations within this server process.
+  public async runForMatch<T>(matchId: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.pending.get(matchId) ?? Promise.resolve();
+    const result = previous.then(operation);
+    const tail = result.then(() => undefined, () => undefined);
+    this.pending.set(matchId, tail);
+    try {
+      return await result;
+    } finally {
+      if (this.pending.get(matchId) === tail) this.pending.delete(matchId);
+    }
+  }
+
+  public resetMatch(matchId: string, options: { rotateFixture?: boolean } = {}) {
+    return this.runForMatch(matchId, () => this.resetNow(matchId, options));
+  }
+
+  private async resetNow(
     matchId: string,
     options: { rotateFixture?: boolean } = {},
-  ): Promise<{ cycle: number; match: MatchRecord | null }> {
-    const cycle = await this.db.incrementMatchCycle(matchId);
-    let match = await this.db.getMatch(matchId);
-
-    if (options.rotateFixture && matchId === 'demo' && match) {
-      const currentIdx = TOURNAMENT_FIXTURES.findIndex((f) => f.title === match!.title);
-      const nextFixture =
-        TOURNAMENT_FIXTURES[(currentIdx + 1) % TOURNAMENT_FIXTURES.length];
-      match = (await this.db.updateMatchFixture(matchId, nextFixture)) ?? match;
+  ): Promise<{ cycle: number; match: MatchRecord }> {
+    let nextFixture;
+    if (options.rotateFixture && matchId === 'demo') {
+      const current = await this.db.getMatch(matchId);
+      const index = TOURNAMENT_FIXTURES.findIndex((f) => f.title === current?.title);
+      nextFixture = TOURNAMENT_FIXTURES[(index + 1) % TOURNAMENT_FIXTURES.length];
     }
 
+    // Readers should never observe a new cycle with the previous teams.
+    const match = await this.db.advanceMatch(matchId, nextFixture);
+    if (!match) throw new Error(`Match '${matchId}' not found`);
+    const cycle = match.currentCycle;
     this.states.delete(matchId);
-    if (match) {
-      const scoreboard = computeScoreboard(match, []);
-      this.bus.publish({
-        type: 'match_reset',
-        matchId,
-        cycle,
-        match,
-        scoreboard,
-      });
-    }
+    this.bus.publish({
+      type: 'match_reset',
+      matchId,
+      cycle,
+      match,
+      scoreboard: computeScoreboard(match, []),
+    });
     return { cycle, match };
   }
 
-  private getOrRecoverState(match: MatchRecord, cycleBalls: BallRecord[]): MatchRuntimeState {
-    const sb = computeScoreboard(match, cycleBalls);
-    const inn1Done = sb.inningsList[0]?.completed ?? false;
-    const derivedInnings: 1 | 2 = inn1Done ? 2 : 1;
-
+  private pauseState(match: MatchRecord): MatchRuntimeState {
     let state = this.states.get(match.id);
-    // Discard stale in-memory state if the match cycle changed (e.g. reset by another instance)
-    // or if derived innings from MongoDB disagrees with cached innings.
-    if (state && state.cycle === match.currentCycle && state.innings === derivedInnings) {
-      return state;
+    if (!state || state.cycle !== match.currentCycle) {
+      state = { cycle: match.currentCycle, cooldownTicks: 0, inningsBreakTicks: 0 };
+      this.states.set(match.id, state);
     }
-
-    const currentInnings: 1 | 2 = derivedInnings;
-
-    const battingTeam = currentInnings === 1 ? match.teamA : match.teamB;
-    const roster = TEAM_ROSTERS[battingTeam]?.batters ?? TEAM_ROSTERS.India.batters;
-    const innBalls = cycleBalls.filter((b) => b.innings === currentInnings);
-
-    const lastBall = innBalls[innBalls.length - 1];
-    const dismissedNames = new Set(
-      innBalls.filter((b) => b.wicket).map((b) => b.dismissedBatter ?? b.batter),
-    );
-    let strikerIdx = 0;
-    let nonStrikerIdx = 1;
-    let nextBatterIdx = 2;
-
-    if (lastBall) {
-      // Recover current crease batters excluding anyone already dismissed
-      const sIdx = roster.indexOf(lastBall.batter);
-      const nsIdx = roster.indexOf(lastBall.nonStriker);
-      if (sIdx >= 0) strikerIdx = sIdx;
-      if (nsIdx >= 0) nonStrikerIdx = nsIdx;
-
-      // Advance nextBatterIdx past every player who has already batted
-      const battedIndices = innBalls
-        .flatMap((b) => [roster.indexOf(b.batter), roster.indexOf(b.nonStriker)])
-        .filter((idx) => idx >= 0);
-      nextBatterIdx = Math.min(
-        roster.length,
-        battedIndices.length > 0 ? Math.max(...battedIndices) + 1 : 2,
-      );
-
-      // If the last ball was a wicket, bring in the next un-dismissed batter
-      if (lastBall.wicket) {
-        const outName = lastBall.dismissedBatter ?? lastBall.batter;
-        if (nextBatterIdx < roster.length) {
-          if (roster[strikerIdx] === outName) strikerIdx = nextBatterIdx;
-          else if (roster[nonStrikerIdx] === outName) nonStrikerIdx = nextBatterIdx;
-          nextBatterIdx += 1;
-        }
-      } else {
-        const rotationRuns =
-          lastBall.extraType === 'bye' || lastBall.extraType === 'leg_bye'
-            ? lastBall.extras
-            : lastBall.runsOffBat;
-        if (rotationRuns % 2 === 1) {
-          const tmp = strikerIdx;
-          strikerIdx = nonStrikerIdx;
-          nonStrikerIdx = tmp;
-        }
-      }
-
-      const legalSoFar = innBalls.filter((b) => b.legal).length;
-      if (lastBall.legal && legalSoFar > 0 && legalSoFar % 6 === 0) {
-        const tmp = strikerIdx;
-        strikerIdx = nonStrikerIdx;
-        nonStrikerIdx = tmp;
-      }
-
-      // Final safety: never leave a dismissed batter at either end if another batter remains
-      while (dismissedNames.has(roster[strikerIdx]) && nextBatterIdx < roster.length) {
-        strikerIdx = nextBatterIdx;
-        nextBatterIdx += 1;
-      }
-      while (dismissedNames.has(roster[nonStrikerIdx]) && nextBatterIdx < roster.length) {
-        nonStrikerIdx = nextBatterIdx;
-        nextBatterIdx += 1;
-      }
-    }
-
-    state = {
-      cycle: match.currentCycle,
-      innings: currentInnings,
-      strikerIdx,
-      nonStrikerIdx,
-      nextBatterIdx,
-      cooldownTicks: 0,
-      inningsBreakTicks: 0,
-    };
-    this.states.set(match.id, state);
     return state;
   }
 
@@ -401,30 +325,30 @@ export class BallSimulator {
 
     // 1. Both innings completed -> pause briefly showing final winner, then rotate to next tournament match
     if (sb.status === 'completed') {
-      const state = this.getOrRecoverState(match, cycleBalls);
+      const state = this.pauseState(match);
       if (state.cooldownTicks < 3) {
         state.cooldownTicks += 1;
         return;
       }
-      await this.resetMatch(matchId, { rotateFixture: true });
+      await this.resetNow(matchId, { rotateFixture: true });
       return;
     }
 
-    // 2. First innings completed (20.0 overs or 10 wickets) -> brief innings break before starting Innings 2
-    const inn1Done = sb.inningsList[0]?.completed ?? false;
-    const inn2Started = cycleBalls.some((b) => b.innings === 2);
-    if (inn1Done && !inn2Started) {
-      const state = this.getOrRecoverState(match, cycleBalls);
+    if (sb.currentInnings === 2 && !cycleBalls.some((b) => b.innings === 2)) {
+      const state = this.pauseState(match);
       if (state.inningsBreakTicks < 2) {
         state.inningsBreakTicks += 1;
         return;
       }
     }
-
-    await this.deliverBall(matchId);
+    await this.deliverNow(matchId);
   }
 
-  public async deliverBall(matchId: string, override?: SimulateInput): Promise<BallRecord> {
+  public deliverBall(matchId: string, override?: SimulateInput): Promise<BallRecord> {
+    return this.runForMatch(matchId, () => this.deliverNow(matchId, override));
+  }
+
+  private async deliverNow(matchId: string, override?: SimulateInput): Promise<BallRecord> {
     const match = await this.db.getMatch(matchId);
     if (!match) {
       throw new Error(`Match '${matchId}' not found`);
@@ -434,23 +358,17 @@ export class BallSimulator {
     const sb = computeScoreboard(match, cycleBalls);
 
     if (sb.status === 'completed') {
-      await this.resetMatch(matchId, { rotateFixture: true });
-      return this.deliverBall(matchId, override);
+      await this.resetNow(matchId, { rotateFixture: true });
+      return this.deliverNow(matchId, override);
     }
 
-    const state = this.getOrRecoverState(match, cycleBalls);
-    const inn1Done = sb.inningsList[0]?.completed ?? false;
-    // Always derive active innings from persisted match truth — never bowl Innings 2 while Innings 1 is incomplete
-    const currentInnings: 1 | 2 = inn1Done ? 2 : 1;
-    const activeInnBefore = sb.inningsList.find((i) => i.innings === currentInnings);
-    if (activeInnBefore?.completed) {
-      await this.resetMatch(matchId, { rotateFixture: true });
-      return this.deliverBall(matchId, override);
-    }
+    const currentInnings = sb.currentInnings;
     const battingTeam = currentInnings === 1 ? match.teamA : match.teamB;
     const bowlingTeam = currentInnings === 1 ? match.teamB : match.teamA;
 
-    const batters = TEAM_ROSTERS[battingTeam]?.batters ?? TEAM_ROSTERS.India.batters;
+    const lineup = currentInnings === 1 ? match.playingXI?.teamA : match.playingXI?.teamB;
+    const batters = lineup?.length ? lineup.map((p) => p.name)
+      : TEAM_ROSTERS[battingTeam]?.batters ?? TEAM_ROSTERS.India.batters;
     const bowlers = TEAM_ROSTERS[bowlingTeam]?.bowlers ?? TEAM_ROSTERS.Australia.bowlers;
 
     const innBallsBefore = cycleBalls.filter((b) => b.innings === currentInnings);
@@ -458,8 +376,7 @@ export class BallSimulator {
     const overIndex = Math.floor(legalBallsBefore / 6);
     const bowler = bowlers[overIndex % bowlers.length];
 
-    const batter = batters[state.strikerIdx] ?? batters[0];
-    const nonStriker = batters[state.nonStrikerIdx] ?? batters[1];
+    const [batter, nonStriker] = nextBatters(innBallsBefore, legalBallsBefore, batters);
 
     const outcome = override ? this.normalizeOverride(override) : this.rollOutcome();
     const legal = outcome.extraType !== 'wide' && outcome.extraType !== 'no_ball';
@@ -502,29 +419,7 @@ export class BallSimulator {
       createdAt: now,
     });
 
-    if (outcome.wicket) {
-      if (state.nextBatterIdx < batters.length) {
-        state.strikerIdx = state.nextBatterIdx;
-        state.nextBatterIdx += 1;
-      }
-    } else {
-      const rotationRuns =
-        outcome.extraType === 'bye' || outcome.extraType === 'leg_bye'
-          ? outcome.extras
-          : outcome.runsOffBat;
-      if (rotationRuns % 2 === 1) {
-        const tmp = state.strikerIdx;
-        state.strikerIdx = state.nonStrikerIdx;
-        state.nonStrikerIdx = tmp;
-      }
-    }
-
     const overJustFinished = legal && nextLegalBalls % 6 === 0;
-    if (overJustFinished) {
-      const tmp = state.strikerIdx;
-      state.strikerIdx = state.nonStrikerIdx;
-      state.nonStrikerIdx = tmp;
-    }
 
     const updatedCycleBalls = [...cycleBalls, savedBall];
     const updatedScoreboard = computeScoreboard(match, updatedCycleBalls);
@@ -605,6 +500,101 @@ export class BallSimulator {
           .catch(() => {
             // non-blocking
           });
+      });
+    }
+
+    // 5. Non-blocking real Web Push desktop notifications (only after ball persisted)
+    if (this.push) {
+      const pushSvc = this.push;
+      const isMatchStart = currentInnings === 1 && innBallsBefore.length === 0;
+      const isSecondInningsStart = currentInnings === 2 && innBallsBefore.length === 0;
+      const matchCompleted = updatedScoreboard.status === 'completed';
+
+      setImmediate(() => {
+        const tasks: Array<Promise<unknown>> = [];
+        const baseKey = `${matchId}:c${match.currentCycle}`;
+
+        if (isMatchStart) {
+          tasks.push(
+            pushSvc.dispatchCricketEvent({
+              eventKey: `${baseKey}:match_start`,
+              matchId,
+              eventType: 'match_start',
+              title: 'MATCH STARTED',
+              body: `${match.title} is live at ${match.venue}!`,
+            }),
+          );
+        }
+
+        if (isSecondInningsStart) {
+          tasks.push(
+            pushSvc.dispatchCricketEvent({
+              eventKey: `${baseKey}:inn2_start`,
+              matchId,
+              eventType: 'second_innings_start',
+              title: 'MATCH ALERT',
+              body: `${battingTeam} has started its second innings (target ${updatedScoreboard.target}).`,
+            }),
+          );
+        }
+
+        if (savedBall.wicket) {
+          tasks.push(
+            pushSvc.dispatchCricketEvent({
+              eventKey: `${baseKey}:seq:${savedBall.seq}:wicket`,
+              matchId,
+              eventType: 'wicket',
+              title: 'WICKET!',
+              body: `${savedBall.dismissedBatter ?? savedBall.batter} is out! (${savedBall.battingTeam} ${savedBall.scoreSummary})`,
+            }),
+          );
+        } else if (savedBall.runsOffBat === 6 && savedBall.extraType === 'none') {
+          tasks.push(
+            pushSvc.dispatchCricketEvent({
+              eventKey: `${baseKey}:seq:${savedBall.seq}:six`,
+              matchId,
+              eventType: 'six',
+              title: 'SIX!',
+              body: `Massive six by ${savedBall.battingTeam}! (${savedBall.batter} off ${savedBall.bowler})`,
+            }),
+          );
+        } else if (savedBall.runsOffBat === 4 && savedBall.extraType === 'none') {
+          tasks.push(
+            pushSvc.dispatchCricketEvent({
+              eventKey: `${baseKey}:seq:${savedBall.seq}:four`,
+              matchId,
+              eventType: 'four',
+              title: 'FOUR!',
+              body: `Excellent boundary by ${savedBall.battingTeam}! (${savedBall.batter} off ${savedBall.bowler})`,
+            }),
+          );
+        }
+
+        if (inningsJustEnded && currentInnings === 1 && activeInnAfter) {
+          tasks.push(
+            pushSvc.dispatchCricketEvent({
+              eventKey: `${baseKey}:inn1_break`,
+              matchId,
+              eventType: 'innings_break',
+              title: 'INNINGS BREAK',
+              body: `${activeInnAfter.battingTeam} finishes its innings at ${activeInnAfter.runs}/${activeInnAfter.wickets}.`,
+            }),
+          );
+        }
+
+        if (matchCompleted && updatedScoreboard.resultText) {
+          tasks.push(
+            pushSvc.dispatchCricketEvent({
+              eventKey: `${baseKey}:match_result`,
+              matchId,
+              eventType: 'match_result',
+              title: 'MATCH RESULT',
+              body: updatedScoreboard.resultText,
+            }),
+          );
+        }
+
+        void Promise.allSettled(tasks);
       });
     }
 

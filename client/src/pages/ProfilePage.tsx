@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Award, Shield, Target, User as UserIcon } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { NotificationSettingsCard } from '../components/NotificationSettingsCard';
 import type { Prediction } from '../types';
 
 export function ProfilePage() {
@@ -20,21 +21,19 @@ export function ProfilePage() {
       .finally(() => setFetching(false));
   }, [user]);
 
-  if (loading) {
-    return <div className="h-48 animate-pulse rounded-2xl bg-slate-900/70" />;
-  }
+  if (loading) return <div className="kb-card h-48 animate-pulse" />;
 
   if (!user) {
     return (
-      <div className="mx-auto max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-8 text-center">
-        <UserIcon className="mx-auto h-8 w-8 text-slate-500" />
-        <h1 className="mt-3 text-lg font-bold text-white">Sign in to view your profile</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Track your over predictions, points, and leaderboard rank.
+      <div className="kb-card mx-auto max-w-md p-8 text-center">
+        <UserIcon className="mx-auto h-8 w-8 text-[#94A3B8]" />
+        <h1 className="mt-3 font-display text-lg font-bold text-[#172B4D]">Log in to view your profile</h1>
+        <p className="mt-1 text-sm text-[#64748B]">
+          Manage desktop push notifications, view your predictions, and track your points.
         </p>
         <Link
           to="/login"
-          className="mt-5 inline-flex rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+          className="mt-5 inline-flex rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8]"
         >
           Log in
         </Link>
@@ -49,33 +48,27 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/85 p-6">
+      <section className="kb-card flex flex-wrap items-center justify-between gap-4 p-6">
         <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 ring-1 ring-emerald-500/30">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EFF6FF] ring-1 ring-[#BFDBFE]">
             {user.role === 'admin' ? (
-              <Shield className="h-7 w-7 text-amber-400" />
+              <Shield className="h-7 w-7 text-[#2563EB]" />
             ) : (
-              <UserIcon className="h-7 w-7 text-emerald-400" />
+              <UserIcon className="h-7 w-7 text-[#2563EB]" />
             )}
           </div>
           <div>
-            <h1 className="text-xl font-extrabold text-white">{user.name}</h1>
-            <p className="text-sm text-slate-400">{user.email}</p>
-            <span
-              className={`mt-1.5 inline-block rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                user.role === 'admin'
-                  ? 'bg-amber-500/20 text-amber-300'
-                  : 'bg-emerald-500/15 text-emerald-300'
-              }`}
-            >
+            <h1 className="font-display text-xl font-extrabold text-[#172B4D]">{user.name}</h1>
+            <p className="text-sm text-[#64748B]">{user.email}</p>
+            <span className="mt-1.5 inline-block rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#2563EB]">
               Role: {user.role}
             </span>
           </div>
         </div>
 
         <Link
-          to="/match/demo"
-          className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+          to="/predictions"
+          className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-bold text-white hover:bg-[#1D4ED8]"
         >
           Make a Prediction
         </Link>
@@ -83,53 +76,57 @@ export function ProfilePage() {
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: 'Total Points', value: totalPoints, cls: 'text-amber-300' },
-          { label: 'Predictions', value: predictions.length, cls: 'text-white' },
-          { label: 'Exact Hits', value: exactHits, cls: 'text-emerald-300' },
-          { label: 'Close Hits', value: closeHits, cls: 'text-sky-300' },
+          { label: 'Total Points', value: totalPoints, cls: 'text-[#2563EB]' },
+          { label: 'Predictions', value: predictions.length, cls: 'text-[#172B4D]' },
+          { label: 'Exact Hits', value: exactHits, cls: 'text-[#16A36A]' },
+          { label: 'Close Hits', value: closeHits, cls: 'text-[#B45309]' },
         ].map((stat) => (
-          <div key={stat.label} className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 text-center">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{stat.label}</div>
+          <div key={stat.label} className="kb-card p-4 text-center">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">{stat.label}</div>
             <div className={`mt-1 font-mono text-2xl font-extrabold tabular-nums ${stat.cls}`}>{stat.value}</div>
           </div>
         ))}
       </div>
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-          <Target className="h-4 w-4 text-emerald-400" /> Prediction History (`demo`)
+      <NotificationSettingsCard />
+
+      <section className="kb-card p-6">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#172B4D]">
+          <Target className="h-4 w-4 text-[#2563EB]" /> Prediction History
         </h2>
         {fetching ? (
-          <div className="h-24 animate-pulse rounded-xl bg-slate-800/60" />
+          <div className="h-24 animate-pulse rounded-xl bg-[#F4F5F7]" />
         ) : predictions.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-500">
-            No predictions yet. Head to the live match to predict the next over!
+          <p className="py-6 text-center text-xs text-[#64748B]">
+            No predictions yet. Predict the next over on the live match page!
           </p>
         ) : (
-          <div className="space-y-2">
+          <div className="divide-y divide-[#E2E8F0]">
             {predictions.map((p) => (
-              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/60 px-4 py-2.5 text-xs">
-                <div className="flex items-center gap-2 text-slate-300">
-                  <Award className="h-3.5 w-3.5 text-sky-400" />
+              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                <div className="flex items-center gap-2 text-[#475569]">
+                  <Award className="h-3.5 w-3.5 text-[#2563EB]" />
                   <span>
-                    Cycle {p.cycle} · Innings {p.innings}, Over {p.over} · Pick:{' '}
-                    <strong className="font-mono text-white">{p.bucket}</strong>
+                    Cycle {p.cycle} · Inn {p.innings}, Ov {p.over} · Pick:{' '}
+                    <strong className="font-mono text-[#172B4D]">{p.bucket}</strong>
                   </span>
                 </div>
                 {p.scored ? (
                   <span
                     className={`rounded-full px-2.5 py-0.5 font-mono font-bold ${
                       p.points === 10
-                        ? 'bg-emerald-500/20 text-emerald-300'
+                        ? 'bg-[#F0FDF4] text-[#16A36A]'
                         : p.points === 3
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-slate-800 text-slate-400'
+                          ? 'bg-[#FFFBEB] text-[#B45309]'
+                          : 'bg-[#F4F5F7] text-[#64748B]'
                     }`}
                   >
                     +{p.points} pts ({p.actualRuns}r · {p.actualBucket})
                   </span>
                 ) : (
-                  <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-sky-300">Pending</span>
+                  <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-semibold text-[#2563EB]">
+                    Pending
+                  </span>
                 )}
               </div>
             ))}
@@ -139,4 +136,3 @@ export function ProfilePage() {
     </div>
   );
 }
-

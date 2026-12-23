@@ -106,8 +106,12 @@ export class WsHub {
         const msg = JSON.parse(data.toString()) as { type?: string; since?: number };
         if (msg.type === 'ping') {
           this.sendJson(session, { type: 'pong', ts: Date.now() });
-        } else if (msg.type === 'sync' && typeof msg.since === 'number' && msg.since >= 0) {
-          void this.replaySince(session, Math.floor(msg.since));
+        } else if (msg.type === 'sync' && !session.replaying && typeof msg.since === 'number' &&
+                   Number.isSafeInteger(msg.since) && msg.since >= 0) {
+          session.replaying = true;
+          void this.replaySince(session, msg.since)
+            .then(() => this.finishReplay(session))
+            .catch(() => ws.close(1011, 'Could not synchronize'));
         }
       } catch {
         // Ignore malformed client frames
@@ -115,7 +119,8 @@ export class WsHub {
     });
 
     try {
-      const match = await this.db.getMatch(matchId);
+      const latest = await this.db.getMaxSeq(matchId);
+      let match = await this.db.getMatch(matchId);
       if (!match) {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'error', error: `Match '${matchId}' not found.` }));
@@ -125,9 +130,7 @@ export class WsHub {
         return;
       }
 
-      if (sinceSeq === null) {
-        session.lastSentSeq = await this.db.getMaxSeq(matchId);
-      }
+      session.lastSentSeq = Math.min(session.lastSentSeq, latest);
 
       // Race-free replay:
       // 1. Live events emitted during DB queries are queued in session.buffer.
@@ -135,7 +138,9 @@ export class WsHub {
       // 3. Send snapshot, then drain queued live events skipping seq <= lastSentSeq.
       let replayedCount = 0;
       if (sinceSeq !== null) {
-        replayedCount = await this.replaySince(session, sinceSeq);
+        replayedCount = await this.replaySince(session, session.lastSentSeq);
+        // The fixture can rotate while replaying a long backlog.
+        match = (await this.db.getMatch(matchId)) ?? match;
       }
 
       const [cycleBalls, inningsSummaries] = await Promise.all([
@@ -147,17 +152,16 @@ export class WsHub {
       this.sendJson(session, {
         type: 'snapshot',
         matchId,
+        match,
+        recentBalls: cycleBalls.slice(-40),
         replayedCount,
-        lastSeq: Math.max(session.lastSentSeq, scoreboard.lastSeq),
+        lastSeq: Math.max(latest, session.lastSentSeq, scoreboard.lastSeq),
         scoreboard,
         inningsSummaries,
       });
 
-      session.replaying = false;
-      const queued = session.buffer.splice(0, session.buffer.length);
-      for (const ev of queued) {
-        this.deliverEvent(session, ev);
-      }
+      this.finishReplay(session);
+      session.lastSentSeq = Math.max(session.lastSentSeq, latest, scoreboard.lastSeq);
     } catch (err) {
       console.error('[WsHub] Connection init error:', err);
       session.replaying = false;
@@ -166,6 +170,11 @@ export class WsHub {
         ws.close(1011, 'Internal server error');
       }
     }
+  }
+
+  private finishReplay(session: ClientSession): void {
+    session.replaying = false;
+    for (const event of session.buffer.splice(0)) this.deliverEvent(session, event);
   }
 
   private async replaySince(session: ClientSession, sinceSeq: number): Promise<number> {
@@ -181,16 +190,19 @@ export class WsHub {
       if (missed.length === 0) break;
 
       for (const ball of missed) {
-        if (ball.seq <= session.lastSentSeq && cursor === sinceSeq && totalSent > 0) {
-          continue;
-        }
         let cycleBalls = cycleBallsCache.get(ball.cycle);
-        if (!cycleBalls) {
+        if (!cycleBalls || (cycleBalls.at(-1)?.seq ?? 0) < ball.seq) {
           cycleBalls = await this.db.getBallsForCycle(session.matchId, ball.cycle);
           cycleBallsCache.set(ball.cycle, cycleBalls);
         }
         const ballsUpToNow = cycleBalls.filter((b) => b.seq <= ball.seq);
-        const matchView = { ...match, currentCycle: ball.cycle };
+        const matchView = {
+          ...match,
+          currentCycle: ball.cycle,
+          teamA: ball.innings === 1 ? ball.battingTeam : ball.bowlingTeam,
+          teamB: ball.innings === 1 ? ball.bowlingTeam : ball.battingTeam,
+          playingXI: ball.cycle === match.currentCycle ? match.playingXI : undefined,
+        };
         const scoreboard = computeScoreboard(matchView, ballsUpToNow);
         const msg: BallWsMessage = {
           type: 'ball',
@@ -233,16 +245,15 @@ export class WsHub {
   private deliverEvent(session: ClientSession, event: WsEvent, preSerialized?: string): void {
     if (session.ws.readyState !== WebSocket.OPEN) return;
 
-    if (event.type === 'ball') {
-      if (event.seq <= session.lastSentSeq) return;
-      session.lastSentSeq = event.seq;
-    }
-
+    if (event.type === 'ball' && event.seq <= session.lastSentSeq) return;
     if (session.ws.bufferedAmount > 1_048_576) {
+      // Reconnect from the last received sequence instead of silently dropping deliveries.
+      session.ws.close(1013, 'Reconnect to catch up');
       return;
     }
 
     session.ws.send(preSerialized ?? JSON.stringify(event));
+    if (event.type === 'ball') session.lastSentSeq = event.seq;
   }
 
   private sendJson(session: ClientSession, payload: unknown): void {

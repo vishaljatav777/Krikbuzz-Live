@@ -1,54 +1,52 @@
-import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MessageSquare } from 'lucide-react';
-import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useMatchSocket } from '../hooks/useMatchSocket';
 import { ChatPanel } from '../components/ChatPanel';
-import type { ChatMessage } from '../types';
+import { AskPanel } from '../components/AskPanel';
+import { useMatchChat } from '../hooks/useMatchChat';
 
 const MATCH_ID = 'demo';
 
 export function ChatPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-
-  useEffect(() => {
-    void api.getChat(MATCH_ID).then((r) => setMessages(r.messages)).catch(() => undefined);
-  }, []);
+  const chat = useMatchChat(MATCH_ID);
 
   useMatchSocket({
     matchId: MATCH_ID,
-    initialLastSeq: 0,
+    initialLastSeq: -1,
     onBall: () => undefined,
     onCommentary: () => undefined,
-    onChat: (msg) =>
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg].slice(-80))),
-    onChatDeleted: (id) => setMessages((prev) => prev.filter((m) => m.id !== id)),
+    onChat: chat.receive,
+    onChatDeleted: chat.remove,
     onLeaderboard: () => undefined,
     onInningsSummary: () => undefined,
-    onSnapshot: () => undefined,
+    onSnapshot: () => void chat.refresh(),
     onMatchReset: () => undefined,
   });
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="space-y-4">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-extrabold text-white">
-          <MessageSquare className="h-6 w-6 text-emerald-400" /> Fan Chat Room
+        <h1 className="flex items-center gap-2 font-display text-2xl font-extrabold text-[#172B4D]">
+          <MessageSquare className="h-6 w-6 text-[#2563EB]" /> Fan Chat &amp; Ask the Match
         </h1>
-        <p className="mt-1 text-xs text-slate-400">
-          Real-time chat for <strong>India vs Australia (`demo`)</strong> · Rate limit 5 msgs / 10s · AI moderated.
+        <p className="mt-1 text-xs text-[#64748B]">
+          Join AI-moderated live chat or ask verified questions about the ongoing match.
         </p>
       </div>
 
-      <ChatPanel
-        matchId={MATCH_ID}
-        user={user}
-        messages={messages}
-        onRequireAuth={() => navigate('/login')}
-      />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <ChatPanel
+          matchId={MATCH_ID}
+          user={user}
+          messages={chat.messages}
+          onSent={chat.receive}
+          onRequireAuth={() => navigate('/login')}
+        />
+        <AskPanel matchId={MATCH_ID} />
+      </div>
     </div>
   );
 }

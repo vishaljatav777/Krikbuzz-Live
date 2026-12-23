@@ -6,6 +6,8 @@ import type {
   InningsSummary,
   LeaderboardEntry,
   MatchInfo,
+  NotificationPreferences,
+  NotificationRecord,
   OverResult,
   Prediction,
   PredictionBucket,
@@ -13,8 +15,8 @@ import type {
   User,
 } from './types';
 
-const TOKEN_KEY = 'krikbuzz_auth_token';
-const USER_KEY = 'krikbuzz_auth_user';
+export const TOKEN_KEY = 'krikbuzz_auth_token';
+export const USER_KEY = 'krikbuzz_auth_user';
 const CACHE_PREFIX = 'krikbuzz_scorecard_cache_';
 
 export class ApiError extends Error {
@@ -56,7 +58,14 @@ export function clearAuth(): void {
   localStorage.removeItem(USER_KEY);
 }
 
-export function saveCachedScorecard(matchId: string, data: { match: MatchInfo; scoreboard: Scoreboard; inningsSummaries: InningsSummary[] }): void {
+interface MatchSnapshot {
+  match: MatchInfo;
+  scoreboard: Scoreboard;
+  inningsSummaries: InningsSummary[];
+  recentBalls: Ball[];
+}
+
+export function saveCachedScorecard(matchId: string, data: MatchSnapshot): void {
   try {
     localStorage.setItem(`${CACHE_PREFIX}${matchId}`, JSON.stringify({ ...data, cachedAt: new Date().toISOString() }));
   } catch {
@@ -64,7 +73,7 @@ export function saveCachedScorecard(matchId: string, data: { match: MatchInfo; s
   }
 }
 
-export function loadCachedScorecard(matchId: string): { match: MatchInfo; scoreboard: Scoreboard; inningsSummaries: InningsSummary[]; cachedAt: string } | null {
+export function loadCachedScorecard(matchId: string): (MatchSnapshot & { cachedAt: string }) | null {
   try {
     const raw = localStorage.getItem(`${CACHE_PREFIX}${matchId}`);
     return raw ? JSON.parse(raw) : null;
@@ -123,7 +132,7 @@ export const api = {
     request<{ matches: Array<MatchInfo & { scoreboard: Scoreboard }> }>('/api/matches'),
 
   getMatch: (matchId: string) =>
-    request<{ match: MatchInfo; scoreboard: Scoreboard; inningsSummaries: InningsSummary[] }>(
+    request<MatchSnapshot>(
       `/api/matches/${encodeURIComponent(matchId)}`,
     ),
 
@@ -132,7 +141,12 @@ export const api = {
       `/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`,
     ),
 
-  submitPrediction: (matchId: string, payload: { innings: number; over: number; bucket: PredictionBucket }) =>
+  getCurrentBalls: (matchId: string, limit = 24) =>
+    request<{ balls: Ball[]; lastSeq: number; cycle?: number }>(
+      `/api/matches/${encodeURIComponent(matchId)}/balls?cycle=current&limit=${limit}`,
+    ),
+
+  submitPrediction: (matchId: string, payload: { cycle: number; innings: number; over: number; bucket: PredictionBucket }) =>
     request<{ prediction: Prediction }>(`/api/matches/${encodeURIComponent(matchId)}/predictions`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -205,4 +219,52 @@ export const api = {
     request<{ deleted: boolean; id: number }>(`/api/admin/chat/${id}`, {
       method: 'DELETE',
     }),
+
+  getVapidPublicKey: () =>
+    request<{ configured: boolean; publicKey: string }>('/api/notifications/public-key'),
+
+  getNotifications: () =>
+    request<{
+      notifications: NotificationRecord[];
+      subscriptionCount: number;
+      endpoints: string[];
+      vapidConfigured: boolean;
+      preferences: NotificationPreferences;
+    }>('/api/notifications'),
+
+  updateNotificationPreferences: (
+    prefs: Partial<Omit<NotificationPreferences, 'userId' | 'updatedAt'>>,
+  ) =>
+    request<{ preferences: NotificationPreferences }>('/api/notifications/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(prefs),
+    }),
+
+  subscribePush: (payload: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    matchIds?: string[];
+  }) =>
+    request<{ subscribed: boolean; created: boolean; endpoint: string }>(
+      '/api/notifications/subscribe',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  unsubscribePush: (endpoint: string) =>
+    request<{ unsubscribed: boolean; removed: boolean }>('/api/notifications/unsubscribe', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+    }),
+
+  sendTestNotification: (matchId = 'demo') =>
+    request<{ sent: number; total: number; configured: boolean; record: NotificationRecord | null }>(
+      '/api/notifications/test',
+      {
+        method: 'POST',
+        body: JSON.stringify({ matchId }),
+      },
+    ),
 };

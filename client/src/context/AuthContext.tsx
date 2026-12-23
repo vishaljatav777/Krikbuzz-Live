@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { api, clearAuth, getStoredUser, storeAuth } from '../api';
+import { api, ApiError, clearAuth, getStoredToken, getStoredUser, storeAuth, TOKEN_KEY, USER_KEY } from '../api';
 import type { User } from '../types';
 
 interface AuthContextValue {
@@ -21,16 +21,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
-    void api
-      .me()
-      .then((res) => setUser(res.user))
-      .catch(() => {
-        clearAuth();
-        setUser(null);
-      })
-      .finally(() => setLoading(false));
-    // Verify persisted token once on boot
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const token = getStoredToken();
+    let active = true;
+    const verify = async () => {
+      try {
+        const res = await api.me();
+        if (active && token === getStoredToken()) setUser(res.user);
+      } catch (err) {
+        if (active && token === getStoredToken() && err instanceof ApiError && err.status === 401) {
+          clearAuth();
+          setUser(null);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void verify();
+    window.addEventListener('online', verify);
+    return () => {
+      active = false;
+      window.removeEventListener('online', verify);
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    const syncAccount = (event: StorageEvent) => {
+      if (event.key === null || event.key === TOKEN_KEY || event.key === USER_KEY) {
+        setUser(getStoredToken() ? getStoredUser() : null);
+      }
+    };
+    window.addEventListener('storage', syncAccount);
+    return () => window.removeEventListener('storage', syncAccount);
   }, []);
 
   const login = async (email: string, password: string): Promise<User> => {

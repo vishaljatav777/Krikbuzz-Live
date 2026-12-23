@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Lock, Target, Trophy, Loader2 } from 'lucide-react';
+import { Award, CheckCircle2, Loader2, Lock, Target, Trophy } from 'lucide-react';
 import { api, ApiError } from '../api';
 import type { LeaderboardEntry, Prediction, PredictionBucket, Scoreboard, User } from '../types';
 
@@ -14,9 +14,9 @@ interface PredictionsPanelProps {
 }
 
 const BUCKET_OPTIONS: Array<{ value: PredictionBucket; label: string; desc: string }> = [
-  { value: '0-5', label: '0–5', desc: 'Quiet over / wickets' },
-  { value: '6-10', label: '6–10', desc: 'Steady run rate' },
-  { value: '11+', label: '11+', desc: 'Big boundary over' },
+  { value: '0-5', label: '0–5', desc: 'Quiet / wickets' },
+  { value: '6-10', label: '6–10', desc: 'Steady over' },
+  { value: '11+', label: '11+', desc: 'Big over' },
 ];
 
 export function PredictionsPanel({
@@ -55,6 +55,7 @@ export function PredictionsPanel({
     setFeedback(null);
     try {
       const res = await api.submitPrediction(matchId, {
+        cycle: scoreboard.cycle,
         innings: openInn,
         over: openOver,
         bucket: selectedBucket,
@@ -62,7 +63,7 @@ export function PredictionsPanel({
       onPredictionCreated(res.prediction);
       setFeedback({
         type: 'ok',
-        text: `Locked in "${selectedBucket}" for Innings ${openInn}, Over ${openOver}!`,
+        text: `Locked "${selectedBucket}" for Innings ${openInn}, Over ${openOver}.`,
       });
     } catch (err) {
       setFeedback({
@@ -76,34 +77,32 @@ export function PredictionsPanel({
 
   return (
     <div className="space-y-4">
-      {/* Prediction Card */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-lg">
+      <section className="kb-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Target className="h-4 w-4 text-emerald-400" />
-            <h3 className="text-sm font-bold text-white">Predict Next Over Runs</h3>
-          </div>
-          <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-            10 pts exact · 3 pts adjacent
+          <h3 className="flex items-center gap-2 text-sm font-bold text-[#172B4D]">
+            <Target className="h-4 w-4 text-[#2563EB]" /> Predict Next Over
+          </h3>
+          <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2563EB]">
+            10 pts exact · 3 pts close
           </span>
         </div>
 
         {openInn && openOver ? (
-          <form onSubmit={handleSubmit} className="mt-3 space-y-3">
-            <div className="flex items-center justify-between rounded-lg bg-slate-950/70 px-3 py-2 text-xs">
-              <span className="text-slate-300">
-                Open target:{' '}
-                <strong className="text-emerald-300">
+          <form onSubmit={handleSubmit} className="mt-3.5 space-y-3">
+            <div className="flex items-center justify-between rounded-lg bg-[#F4F5F7] px-3 py-2 text-xs">
+              <span className="text-[#475569]">
+                Target:{' '}
+                <strong className="text-[#172B4D]">
                   Innings {openInn}, Over {openOver}
                 </strong>
               </span>
               {alreadyPredictedOpenOver ? (
-                <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Submitted
+                <span className="inline-flex items-center gap-1 font-semibold text-[#16A36A]">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Locked in
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-slate-400">
-                  <Lock className="h-3.5 w-3.5" /> Locks at first ball
+                <span className="inline-flex items-center gap-1 text-[#64748B]">
+                  <Lock className="h-3.5 w-3.5" /> Locks on ball 1
                 </span>
               )}
             </div>
@@ -119,14 +118,14 @@ export function PredictionsPanel({
                     aria-checked={active}
                     disabled={alreadyPredictedOpenOver}
                     onClick={() => setSelectedBucket(opt.value)}
-                    className={`rounded-xl border p-3 text-center transition focus:outline-none focus:ring-2 focus:ring-emerald-400 disabled:opacity-50 ${
+                    className={`rounded-xl border p-3 text-center transition focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 disabled:opacity-50 ${
                       active
-                        ? 'border-emerald-400 bg-emerald-500/15 text-white shadow'
-                        : 'border-slate-700/80 bg-slate-950/60 text-slate-300 hover:border-slate-600'
+                        ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB] shadow-xs'
+                        : 'border-[#E2E8F0] bg-white text-[#172B4D] hover:border-[#CBD5E1]'
                     }`}
                   >
                     <div className="font-mono text-lg font-extrabold">{opt.label}</div>
-                    <div className="mt-0.5 text-[10px] text-slate-400">{opt.desc}</div>
+                    <div className="mt-0.5 text-[11px] font-medium text-[#64748B]">{opt.desc}</div>
                   </button>
                 );
               })}
@@ -135,29 +134,29 @@ export function PredictionsPanel({
             <button
               type="submit"
               disabled={submitting || alreadyPredictedOpenOver}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {!user
-                ? 'Sign in to submit prediction'
+                ? 'Log in to predict'
                 : alreadyPredictedOpenOver
                   ? `Already predicted Over ${openOver}`
-                  : `Lock prediction: ${selectedBucket} runs`}
+                  : `Lock Prediction: ${selectedBucket} runs`}
             </button>
           </form>
         ) : (
-          <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-center text-xs text-slate-400">
-            All overs in this cycle are locked or finished. A new cycle begins automatically!
+          <div className="mt-3 rounded-xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] p-4 text-center text-xs text-[#64748B]">
+            All overs in this match are locked or complete.
           </div>
         )}
 
         {feedback && (
           <div
             role="status"
-            className={`mt-3 rounded-xl border px-3 py-2 text-xs ${
+            className={`mt-3 rounded-lg border px-3 py-2 text-xs font-medium ${
               feedback.type === 'ok'
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                : 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+                ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]'
+                : 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]'
             }`}
           >
             {feedback.text}
@@ -165,36 +164,31 @@ export function PredictionsPanel({
         )}
       </section>
 
-      {/* Personal Predictions */}
       {user && myPredictions.length > 0 && (
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
-          <h4 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            <Award className="h-3.5 w-3.5 text-sky-400" /> Your Recent Predictions
+        <section className="kb-card p-4">
+          <h4 className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#64748B]">
+            <Award className="h-3.5 w-3.5 text-[#2563EB]" /> Your Picks
           </h4>
-          <div className="space-y-1.5">
-            {myPredictions.slice(0, 6).map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center justify-between rounded-lg bg-slate-950/60 px-3 py-2 text-xs"
-              >
-                <span className="text-slate-300">
-                  C{p.cycle} · Inn {p.innings}, Ov {p.over} · Pick:{' '}
-                  <strong className="font-mono text-white">{p.bucket}</strong>
+          <div className="divide-y divide-[#E2E8F0]">
+            {myPredictions.slice(0, 5).map((p) => (
+              <div key={p.id} className="flex items-center justify-between py-2 text-xs">
+                <span className="text-[#475569]">
+                  Inn {p.innings}, Ov {p.over} · <strong className="font-mono text-[#172B4D]">{p.bucket}</strong>
                 </span>
                 {p.scored ? (
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono font-bold ${
                       p.points === 10
-                        ? 'bg-emerald-500/20 text-emerald-300'
+                        ? 'bg-[#F0FDF4] text-[#16A36A]'
                         : p.points === 3
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-slate-800 text-slate-400'
+                          ? 'bg-[#FFFBEB] text-[#B45309]'
+                          : 'bg-[#F4F5F7] text-[#64748B]'
                     }`}
                   >
                     +{p.points} pts ({p.actualRuns}r)
                   </span>
                 ) : (
-                  <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-300">
+                  <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 font-semibold text-[#2563EB]">
                     Pending
                   </span>
                 )}
@@ -204,54 +198,50 @@ export function PredictionsPanel({
         </section>
       )}
 
-      {/* Live Leaderboard */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-lg">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-          <Trophy className="h-4 w-4 text-amber-400" /> Live Prediction Leaderboard
+      <section className="kb-card p-5">
+        <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#172B4D]">
+          <Trophy className="h-4 w-4 text-[#E9A23B]" /> Live Leaderboard
         </h3>
-
         {leaderboard.length === 0 ? (
-          <p className="py-4 text-center text-xs text-slate-500">
-            No predictions yet — be the first fan on the board!
+          <p className="py-4 text-center text-xs text-[#64748B]">
+            No predictions yet — be the first fan on the board.
           </p>
         ) : (
-          <div className="space-y-1.5">
-            {leaderboard.slice(0, 15).map((entry) => {
+          <div className="divide-y divide-[#E2E8F0]">
+            {leaderboard.slice(0, 8).map((entry) => {
               const isMe = user?.id === entry.userId;
               return (
                 <div
                   key={entry.userId}
-                  className={`flex items-center justify-between rounded-xl px-3 py-2 text-sm ${
-                    isMe
-                      ? 'border border-emerald-500/40 bg-emerald-500/10'
-                      : 'bg-slate-950/60'
+                  className={`flex items-center justify-between py-2.5 text-sm ${
+                    isMe ? '-mx-2 rounded-lg bg-[#EFF6FF] px-2' : ''
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
                       className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
                         entry.rank === 1
-                          ? 'bg-amber-500 text-slate-950'
+                          ? 'bg-[#E9A23B] text-[#172B4D]'
                           : entry.rank === 2
-                            ? 'bg-slate-300 text-slate-950'
+                            ? 'bg-[#CBD5E1] text-[#172B4D]'
                             : entry.rank === 3
-                              ? 'bg-amber-700 text-white'
-                              : 'bg-slate-800 text-slate-400'
+                              ? 'bg-[#FED7AA] text-[#9A3412]'
+                              : 'bg-[#F4F5F7] text-[#64748B]'
                       }`}
                     >
                       {entry.rank}
                     </span>
                     <div className="min-w-0">
-                      <div className="truncate font-medium text-slate-100">
-                        {entry.name} {isMe && <span className="text-xs text-emerald-400">(you)</span>}
+                      <div className="truncate text-[13px] font-semibold text-[#172B4D]">
+                        {entry.name} {isMe && <span className="text-xs font-medium text-[#2563EB]">(you)</span>}
                       </div>
-                      <div className="text-[10px] text-slate-500">
-                        {entry.exactHits} exact · {entry.closeHits} close · {entry.totalPredictions} picks
+                      <div className="text-[11px] text-[#64748B]">
+                        {entry.exactHits} exact · {entry.closeHits} close
                       </div>
                     </div>
                   </div>
-                  <div className="font-mono text-sm font-extrabold text-amber-300 tabular-nums">
-                    {entry.points} <span className="text-[10px] font-medium text-slate-400">pts</span>
+                  <div className="font-mono text-sm font-extrabold text-[#172B4D] tabular-nums">
+                    {entry.points} <span className="text-[10px] font-medium text-[#64748B]">pts</span>
                   </div>
                 </div>
               );

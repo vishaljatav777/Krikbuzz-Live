@@ -3,10 +3,10 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-// Register Service Worker for offline PWA scorecard & wicket notifications
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// Register Service Worker for offline PWA scorecard & Web Push Windows desktop notifications
+if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined);
   });
 }
 

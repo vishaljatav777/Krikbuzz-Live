@@ -24,7 +24,12 @@ services:
       REDIS_URL: "redis://redis:6379"
       SIMULATOR_ENABLED: "true"
       SIMULATOR_INTERVAL_MS: "2500"
-      JWT_SECRET: "${JWT_SECRET:-krikbuzz-docker-secret}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@krikbuzz.live}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:admin@krikbuzz.live}"
     depends_on:
       - mongo
       - redis
@@ -39,7 +44,12 @@ services:
       MONGODB_DB_NAME: "krikbuzz_live"
       REDIS_URL: "redis://redis:6379"
       SIMULATOR_ENABLED: "false"
-      JWT_SECRET: "${JWT_SECRET:-krikbuzz-docker-secret}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@krikbuzz.live}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:admin@krikbuzz.live}"
     depends_on:
       - mongo
       - redis

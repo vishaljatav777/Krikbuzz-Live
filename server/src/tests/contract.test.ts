@@ -347,6 +347,12 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
       const restSeqs = (restBalls.json.balls as Array<{ seq: number }>).map((b) => b.seq);
       assert.deepEqual(restSeqs, [14, 15, 16, 17, 18]);
 
+      // Verify ?cycle=current&limit=3 returns only the latest 3 balls from the active cycle
+      const currentRes = await api('/api/matches/demo/balls?cycle=current&limit=3');
+      assert.equal(currentRes.status, 200);
+      const currentSeqs = (currentRes.json.balls as Array<{ seq: number }>).map((b) => b.seq);
+      assert.deepEqual(currentSeqs, [16, 17, 18]);
+
       const summaryMsg = await client.waitFor((m) => m.type === 'innings_summary', 3000);
       const sum = summaryMsg.inningsSummary as { highlights: string[] };
       assert.equal(sum.highlights.length, 3);
@@ -498,5 +504,53 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
     instance.simulator.stop();
     const afterSeq = await instance.db.getMaxSeq('demo');
     assert.ok(afterSeq >= startSeq + 2);
+  });
+
+  it('keeps simultaneous deliveries in order and rejects predictions from a previous fixture', async () => {
+    const { cycle } = await instance.simulator.resetMatch('demo');
+    const stale = await api('/api/matches/demo/predictions', {
+      method: 'POST', token: fan1Token, body: { cycle: cycle - 1, innings: 1, over: 1, bucket: '0-5' },
+    });
+    assert.equal(stale.status, 409);
+    const balls = await Promise.all([1, 0, 2, 4, 0, 0].map((runs) =>
+      instance.simulator.deliverBall('demo', { runs }),
+    ));
+    assert.deepEqual(balls.map((b) => b.ballLabel), ['0.1', '0.2', '0.3', '0.4', '0.5', '0.6']);
+    assert.equal(balls[1].batter, balls[0].nonStriker);
+    assert.equal(balls[5].scoreSummary, '7/0 (1.0)');
+
+    const current = await api(`/api/matches/demo/balls?cycle=current&since=${balls[3].seq}`);
+    assert.deepEqual((current.json.balls as { seq: number }[]).map((b) => b.seq), balls.slice(4).map((b) => b.seq));
+    assert.equal((await api('/api/matches/demo/balls?since=0.5')).status, 400);
+
+    const { match } = await instance.simulator.resetMatch('demo', { rotateFixture: true });
+    const first = await instance.simulator.deliverBall('demo', { runs: 1 });
+    const client = await connectWs(`${wsBaseUrl}/ws?matchId=demo&since=${balls[4].seq}`);
+    try {
+      const snapshot = await client.waitFor((m) => m.type === 'snapshot');
+      assert.equal((snapshot.match as { title: string }).title, match?.title);
+      assert.equal(snapshot.replayedCount, 2);
+      assert.deepEqual((snapshot.recentBalls as { seq: number }[]).map((b) => b.seq), [first.seq]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('starts and pauses only the match selected by the administrator', async () => {
+    const other = 'ind-sl-1st-t20i-2026';
+    const control = (action: string) => api(`/api/matches/${other}/simulate`, {
+      method: 'POST', token: adminToken, body: { action },
+    });
+    try {
+      assert.equal((await control('start')).status, 200);
+      assert.equal(instance.simulator.isRunning(other), true);
+      assert.equal(instance.simulator.isRunning('demo'), false);
+      instance.simulator.start('demo');
+      assert.equal((await control('stop')).status, 200);
+      assert.equal(instance.simulator.isRunning(other), false);
+      assert.equal(instance.simulator.isRunning('demo'), true);
+    } finally {
+      instance.simulator.stop();
+    }
   });
 });

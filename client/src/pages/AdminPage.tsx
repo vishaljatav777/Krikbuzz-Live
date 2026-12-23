@@ -1,25 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  Activity,
-  MessageSquare,
-  RefreshCw,
-  ShieldAlert,
-  Target,
-  Trash2,
-  Users,
-} from 'lucide-react';
+import { Activity, MessageSquare, RefreshCw, ShieldAlert, Target, Trash2, Users } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { AdminPanel } from '../components/AdminPanel';
-import type {
-  ChatMessage,
-  HealthInfo,
-  MatchInfo,
-  Prediction,
-  Scoreboard,
-  User,
-} from '../types';
+import type { ChatMessage, HealthInfo, MatchInfo, Prediction, Scoreboard, User } from '../types';
 
 type AdminTab = 'simulator' | 'users' | 'predictions' | 'chat';
 
@@ -30,9 +15,7 @@ export function AdminPage() {
   const [matches, setMatches] = useState<Array<MatchInfo & { scoreboard: Scoreboard }>>([]);
   const [matchId, setMatchId] = useState('demo');
   const [users, setUsers] = useState<User[]>([]);
-  const [predictions, setPredictions] = useState<
-    Array<Prediction & { userName: string; userEmail: string }>
-  >([]);
+  const [predictions, setPredictions] = useState<Array<Prediction & { userName: string; userEmail: string }>>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [busyDelete, setBusyDelete] = useState<number | null>(null);
 
@@ -63,22 +46,22 @@ export function AdminPage() {
     }
   };
 
-  if (loading) return <div className="h-48 animate-pulse rounded-2xl bg-slate-900/70" />;
+  if (loading) return <div className="kb-card h-48 animate-pulse" />;
 
   if (!user || user.role !== 'admin') {
     return (
-      <div className="mx-auto max-w-md rounded-2xl border border-rose-500/30 bg-rose-500/10 p-8 text-center">
-        <ShieldAlert className="mx-auto h-9 w-9 text-rose-400" />
-        <h1 className="mt-3 text-lg font-bold text-white">Admin Access Required</h1>
-        <p className="mt-1 text-sm text-rose-200/80">
-          Simulator controls, user lists, chat moderation, and prediction audits are restricted to
-          accounts with the <code className="font-mono">admin</code> role.
+      <div className="kb-card mx-auto max-w-md border-[#FECACA] bg-[#FEF2F2] p-8 text-center">
+        <ShieldAlert className="mx-auto h-9 w-9 text-[#E5484D]" />
+        <h1 className="mt-3 font-display text-lg font-bold text-[#172B4D]">Admin Access Required</h1>
+        <p className="mt-1 text-sm text-[#64748B]">
+          Simulator controls, user lists, chat moderation, and prediction audits require the{' '}
+          <code className="font-mono font-semibold text-[#172B4D]">admin</code> role.
         </p>
         <Link
           to={user ? '/' : '/login'}
-          className="mt-5 inline-flex rounded-xl bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-700"
+          className="mt-5 inline-flex rounded-xl bg-[#172B4D] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0F172A]"
         >
-          {user ? 'Back to Matches' : 'Sign in as Admin'}
+          {user ? 'Back to Home' : 'Log in as Admin'}
         </Link>
       </div>
     );
@@ -88,9 +71,9 @@ export function AdminPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-white">Admin Dashboard</h1>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Manage simulation, monitor users, inspect predictions, and moderate live fan chat.
+          <h1 className="font-display text-2xl font-extrabold text-[#172B4D]">Admin Dashboard</h1>
+          <p className="mt-0.5 text-xs text-[#64748B]">
+            Control simulation, inspect users &amp; predictions, and moderate fan chat.
           </p>
         </div>
 
@@ -99,7 +82,7 @@ export function AdminPage() {
             value={matchId}
             onChange={(e) => setMatchId(e.target.value)}
             aria-label="Target match"
-            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-white focus:border-amber-500 focus:outline-none"
+            className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#172B4D] focus:border-[#2563EB] focus:outline-none"
           >
             {matches.length === 0 ? (
               <option value="demo">India vs Australia (demo)</option>
@@ -115,19 +98,14 @@ export function AdminPage() {
             type="button"
             onClick={refreshAdminData}
             aria-label="Refresh admin data"
-            className="rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-300 transition hover:border-emerald-500 hover:text-white"
+            className="rounded-xl border border-[#CBD5E1] bg-white p-2 text-[#64748B] transition hover:border-[#2563EB] hover:text-[#2563EB]"
           >
             <RefreshCw className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div
-        role="tablist"
-        aria-label="Admin sections"
-        className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 p-1 sm:grid-cols-4"
-      >
+      <div className="kb-card grid grid-cols-2 gap-1 p-1 sm:grid-cols-4" role="tablist">
         {(
           [
             { key: 'simulator', label: 'Simulator', icon: Activity },
@@ -145,8 +123,8 @@ export function AdminPage() {
               role="tab"
               aria-selected={active}
               onClick={() => setActiveTab(item.key)}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
-                active ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40' : 'text-slate-400 hover:text-white'
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${
+                active ? 'bg-[#2563EB] text-white' : 'text-[#64748B] hover:bg-[#F4F5F7] hover:text-[#172B4D]'
               }`}
             >
               <Icon className="h-3.5 w-3.5" /> {item.label}
@@ -160,33 +138,33 @@ export function AdminPage() {
       )}
 
       {activeTab === 'users' && (
-        <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
+        <section className="kb-card overflow-x-auto p-5">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500">
+              <tr className="border-b border-[#E2E8F0] text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
                 <th className="py-2 pr-3">Name</th>
                 <th className="py-2 px-3">Email</th>
                 <th className="py-2 px-3">Role</th>
                 <th className="py-2 pl-3 text-right">Joined</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-[#E2E8F0]">
               {users.map((u) => (
                 <tr key={u.id}>
-                  <td className="py-2.5 pr-3 font-medium text-white">{u.name}</td>
-                  <td className="py-2.5 px-3 font-mono text-slate-300">{u.email}</td>
+                  <td className="py-2.5 pr-3 font-semibold text-[#172B4D]">{u.name}</td>
+                  <td className="py-2.5 px-3 font-mono text-[#475569]">{u.email}</td>
                   <td className="py-2.5 px-3">
                     <span
                       className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
                         u.role === 'admin'
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-emerald-500/15 text-emerald-300'
+                          ? 'bg-[#EFF6FF] text-[#2563EB]'
+                          : 'bg-[#F0FDF4] text-[#16A36A]'
                       }`}
                     >
                       {u.role}
                     </span>
                   </td>
-                  <td className="py-2.5 pl-3 text-right text-slate-500">
+                  <td className="py-2.5 pl-3 text-right text-[#64748B]">
                     {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
                   </td>
                 </tr>
@@ -197,15 +175,13 @@ export function AdminPage() {
       )}
 
       {activeTab === 'predictions' && (
-        <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
+        <section className="kb-card overflow-x-auto p-5">
           {predictions.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-500">
-              No predictions recorded for {matchId}.
-            </p>
+            <p className="py-6 text-center text-xs text-[#64748B]">No predictions recorded for {matchId}.</p>
           ) : (
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#E2E8F0] text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
                   <th className="py-2 pr-3">Fan</th>
                   <th className="py-2 px-3">Target</th>
                   <th className="py-2 px-3">Pick</th>
@@ -213,18 +189,18 @@ export function AdminPage() {
                   <th className="py-2 pl-3 text-right">Points</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#E2E8F0]">
                 {predictions.map((p) => (
                   <tr key={p.id}>
-                    <td className="py-2 pr-3 font-medium text-white">{p.userName}</td>
-                    <td className="py-2 px-3 font-mono text-slate-300">
+                    <td className="py-2.5 pr-3 font-semibold text-[#172B4D]">{p.userName}</td>
+                    <td className="py-2.5 px-3 font-mono text-[#475569]">
                       C{p.cycle} · Inn {p.innings} Ov {p.over}
                     </td>
-                    <td className="py-2 px-3 font-mono text-sky-300">{p.bucket}</td>
-                    <td className="py-2 px-3 font-mono text-slate-400">
+                    <td className="py-2.5 px-3 font-mono font-semibold text-[#2563EB]">{p.bucket}</td>
+                    <td className="py-2.5 px-3 font-mono text-[#64748B]">
                       {p.scored ? `${p.actualRuns} (${p.actualBucket})` : 'Pending'}
                     </td>
-                    <td className="py-2 pl-3 text-right font-mono font-bold text-amber-300">
+                    <td className="py-2.5 pl-3 text-right font-mono font-bold text-[#172B4D]">
                       {p.scored ? `+${p.points}` : '—'}
                     </td>
                   </tr>
@@ -236,32 +212,27 @@ export function AdminPage() {
       )}
 
       {activeTab === 'chat' && (
-        <section className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
+        <section className="kb-card divide-y divide-[#E2E8F0] p-2">
           {chatMessages.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-500">
-              No chat messages recorded for {matchId}.
-            </p>
+            <p className="py-8 text-center text-xs text-[#64748B]">No chat messages recorded for {matchId}.</p>
           ) : (
             chatMessages.map((m) => (
-              <div
-                key={m.id}
-                className="flex items-start justify-between gap-3 rounded-xl bg-slate-950/70 px-3.5 py-2.5 text-xs"
-              >
+              <div key={m.id} className="flex items-start justify-between gap-3 px-4 py-3 text-xs">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 font-semibold text-slate-200">
+                  <div className="flex items-center gap-2 font-semibold text-[#172B4D]">
                     <span>{m.userName}</span>
-                    <span className="text-[10px] font-normal text-slate-500">
+                    <span className="text-[10px] font-normal text-[#64748B]">
                       {new Date(m.createdAt).toLocaleTimeString()}
                     </span>
                   </div>
-                  <p className="mt-0.5 break-words text-slate-300">{m.text}</p>
+                  <p className="mt-0.5 break-words text-[#475569]">{m.text}</p>
                 </div>
                 <button
                   type="button"
                   disabled={busyDelete === m.id}
                   onClick={() => void handleDeleteChat(m.id)}
                   aria-label={`Delete message ${m.id}`}
-                  className="shrink-0 rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                  className="shrink-0 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-1.5 text-[#E5484D] transition hover:bg-[#FEE2E2] disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
