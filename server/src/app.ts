@@ -20,7 +20,6 @@ import { MatchEventBus } from './services/bus.js';
 import { BallSimulator, type SimulateInput } from './services/simulator.js';
 import { SlidingWindowRateLimiter } from './services/rateLimit.js';
 import { WsHub } from './services/wsHub.js';
-import { LiveCricketFeedService } from './services/liveFeed.js';
 import type { UserPublic } from './types.js';
 
 export interface AppInstance {
@@ -103,7 +102,6 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
 
   const bus = new MatchEventBus(config.redisUrl, config.instanceId);
   const ai = new AiService(config);
-  const liveFeed = new LiveCricketFeedService(config.cricApiKey, config.liveFeedIntervalMs);
   const simulator = new BallSimulator(
     db,
     bus,
@@ -125,6 +123,15 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
   );
 
   const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=(self)');
+    next();
+  });
   app.use(
     cors({
       origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(','),
@@ -132,6 +139,26 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
     }),
   );
   app.use(express.json({ limit: '256kb' }));
+
+  // Defense-in-depth: strip MongoDB operator keys ($ne, $gt, dotted paths) from JSON body
+  const stripUnsafeKeys = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stripUnsafeKeys);
+    if (value && typeof value === 'object') {
+      const cleaned: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (k.startsWith('$') || k.includes('.')) continue;
+        cleaned[k] = stripUnsafeKeys(v);
+      }
+      return cleaned;
+    }
+    return value;
+  };
+  app.use((req, _res, next) => {
+    if (req.body && typeof req.body === 'object') {
+      req.body = stripUnsafeKeys(req.body);
+    }
+    next();
+  });
 
   const server = http.createServer(app);
   const wsHub = new WsHub(server, db, bus);
@@ -146,26 +173,8 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
       aiProvider: ai.getProviderLabel(),
       wsClients: wsHub.getClientCount(),
       simulatorRunning: simulator.isRunning(),
-      liveFeed: liveFeed.getState(),
       timestamp: new Date().toISOString(),
     });
-  });
-
-  // ---- Real Live Cricket Feed (CricketData.org / CricAPI v1) ----
-  app.get('/api/live/matches', (_req, res) => {
-    res.json({
-      matches: liveFeed.getMatches(),
-      state: liveFeed.getState(),
-    });
-  });
-
-  app.post('/api/live/refresh', async (_req, res, next) => {
-    try {
-      const result = await liveFeed.refresh();
-      res.json(result);
-    } catch (err) {
-      next(err);
-    }
   });
 
   // ---- Auth ----
@@ -573,6 +582,63 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
     }
   });
 
+  // ---- Admin Management Endpoints (Admin Role Required) ----
+  app.get('/api/admin/users', requireAdmin, async (_req: AuthedRequest, res, next) => {
+    try {
+      const users = await db.listUsersPublic(200);
+      res.json({ users });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/admin/predictions', requireAdmin, async (req: AuthedRequest, res, next) => {
+    try {
+      const matchId = typeof req.query.matchId === 'string' && req.query.matchId.trim()
+        ? req.query.matchId.trim()
+        : undefined;
+      const predictions = await db.listRecentPredictions(matchId, 200);
+      res.json({ predictions });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/admin/chat', requireAdmin, async (req: AuthedRequest, res, next) => {
+    try {
+      const matchId = typeof req.query.matchId === 'string' && req.query.matchId.trim()
+        ? req.query.matchId.trim()
+        : undefined;
+      const messages = await db.listAllRecentChat(matchId, 200);
+      res.json({ messages });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/admin/chat/:id', requireAdmin, async (req: AuthedRequest, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid chat message ID.' });
+        return;
+      }
+      const deleted = await db.deleteChatMessage(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Chat message not found.' });
+        return;
+      }
+      bus.publish({
+        type: 'chat_deleted',
+        matchId: deleted.matchId,
+        messageId: deleted.id,
+      });
+      res.json({ deleted: true, id: deleted.id });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // ---- Push subscription endpoint (Bonus) ----
   app.post('/api/notifications/subscribe', optionalAuth, async (req: AuthedRequest, res, next) => {
     try {
@@ -619,7 +685,6 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
   );
 
   const close = async (): Promise<void> => {
-    liveFeed.stop();
     simulator.stop();
     await wsHub.close();
     await bus.close();

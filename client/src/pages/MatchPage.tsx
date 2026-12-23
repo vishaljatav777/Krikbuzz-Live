@@ -178,6 +178,9 @@ export function MatchPage() {
     onChat: (message) => {
       setChatMessages((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message].slice(-80)));
     },
+    onChatDeleted: (messageId) => {
+      setChatMessages((prev) => prev.filter((m) => m.id !== messageId));
+    },
     onLeaderboard: (nextLb) => {
       setLeaderboard(nextLb);
       void refreshMyPredictions();

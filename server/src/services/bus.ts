@@ -69,6 +69,16 @@ export class MatchEventBus {
     return this.ready;
   }
 
+  public async waitUntilReady(timeoutMs = 5000): Promise<boolean> {
+    if (this.ready && (!this.pub || this.pub.status === 'ready')) return true;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.ready && (!this.pub || this.pub.status === 'ready')) return true;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return this.ready;
+  }
+
   public subscribe(handler: EventHandler): () => void {
     this.handlers.add(handler);
     return () => {

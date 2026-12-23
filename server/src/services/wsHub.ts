@@ -212,25 +212,10 @@ export class WsHub {
   }
 
   private broadcast(event: WsEvent): void {
-    const serialized = JSON.stringify(event);
-
-    if (event.type === 'live_matches') {
-      for (const sessions of this.clientsByMatch.values()) {
-        for (const session of sessions) {
-          if (session.ws.readyState !== WebSocket.OPEN) {
-            sessions.delete(session);
-            continue;
-          }
-          if (!session.replaying) {
-            this.deliverEvent(session, event, serialized);
-          }
-        }
-      }
-      return;
-    }
-
     const sessions = this.clientsByMatch.get(event.matchId);
     if (!sessions || sessions.size === 0) return;
+
+    const serialized = JSON.stringify(event);
 
     for (const session of sessions) {
       if (session.ws.readyState !== WebSocket.OPEN) {

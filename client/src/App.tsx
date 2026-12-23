@@ -3,6 +3,8 @@ import { AuthProvider } from './context/AuthContext';
 import { AppLayout } from './layouts/AppLayout';
 import { HomePage } from './pages/HomePage';
 import { MatchPage } from './pages/MatchPage';
+import { PredictionsPage } from './pages/PredictionsPage';
+import { ChatPage } from './pages/ChatPage';
 import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
@@ -18,6 +20,8 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/match/:id" element={<MatchPage />} />
+            <Route path="/predictions" element={<PredictionsPage />} />
+            <Route path="/chat" element={<ChatPage />} />
             <Route path="/leaderboard" element={<LeaderboardPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/admin" element={<AdminPage />} />

@@ -464,6 +464,7 @@ export interface MatchFactSheet {
     wicket: boolean;
     scoreSummary: string;
   }>;
+  recentOvers: OverSummary[];
   lastWicket: FallOfWicket | null;
   totalFours: number;
   totalSixes: number;
@@ -523,6 +524,7 @@ export function buildFactSheet(
       wicket: b.wicket,
       scoreSummary: b.scoreSummary,
     })),
+    recentOvers: sb.recentOvers,
     lastWicket: allFow[allFow.length - 1] ?? null,
     totalFours,
     totalSixes,

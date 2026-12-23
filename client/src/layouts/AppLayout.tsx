@@ -3,7 +3,9 @@ import {
   Activity,
   Home,
   LogOut,
+  MessageSquare,
   Shield,
+  Target,
   Trophy,
   User as UserIcon,
 } from 'lucide-react';
@@ -48,6 +50,12 @@ export function AppLayout() {
               </NavLink>
               <NavLink to="/match/demo" className={navLinkClass}>
                 <Activity className="h-3.5 w-3.5" /> Live
+              </NavLink>
+              <NavLink to="/predictions" className={navLinkClass}>
+                <Target className="h-3.5 w-3.5" /> Predict
+              </NavLink>
+              <NavLink to="/chat" className={navLinkClass}>
+                <MessageSquare className="h-3.5 w-3.5" /> Chat
               </NavLink>
               <NavLink to="/leaderboard" className={navLinkClass}>
                 <Trophy className="h-3.5 w-3.5" /> Leaderboard

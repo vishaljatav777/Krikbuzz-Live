@@ -5,8 +5,6 @@ import type {
   HealthInfo,
   InningsSummary,
   LeaderboardEntry,
-  LiveApiMatch,
-  LiveFeedState,
   MatchInfo,
   OverResult,
   Prediction,
@@ -107,14 +105,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => request<HealthInfo>('/api/health'),
 
-  getLiveMatches: () =>
-    request<{ matches: LiveApiMatch[]; state: LiveFeedState }>('/api/live/matches'),
-
-  refreshLiveMatches: () =>
-    request<{ matches: LiveApiMatch[]; state: LiveFeedState }>('/api/live/refresh', {
-      method: 'POST',
-    }),
-
   signup: (payload: { email: string; password: string; name: string }) =>
     request<{ token: string; user: User }>('/api/auth/signup', {
       method: 'POST',
@@ -198,4 +188,21 @@ export const api = {
         body: JSON.stringify(payload),
       },
     ),
+
+  adminGetUsers: () => request<{ users: User[] }>('/api/admin/users'),
+
+  adminGetPredictions: (matchId?: string) =>
+    request<{
+      predictions: Array<Prediction & { userName: string; userEmail: string }>;
+    }>(`/api/admin/predictions${matchId ? `?matchId=${encodeURIComponent(matchId)}` : ''}`),
+
+  adminGetChat: (matchId?: string) =>
+    request<{ messages: ChatMessage[] }>(
+      `/api/admin/chat${matchId ? `?matchId=${encodeURIComponent(matchId)}` : ''}`,
+    ),
+
+  adminDeleteChat: (id: number) =>
+    request<{ deleted: boolean; id: number }>(`/api/admin/chat/${id}`, {
+      method: 'DELETE',
+    }),
 };

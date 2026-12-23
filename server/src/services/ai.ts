@@ -351,6 +351,7 @@ export class AiService {
           bowlers: i.bowlers,
         })),
         recentBalls: facts.recentBalls,
+        recentOvers: facts.recentOvers,
         leaderboardTop3: facts.leaderboardTop3,
       };
 
@@ -594,8 +595,110 @@ Rules:
       };
     }
 
-    // Current score / summary / venue / run rate / status
-    if (/\b(score|status|summary|run rate|crr|over|wicket|who is batting|batting|bowling|match|venue|where|playing)\b/i.test(q)) {
+    // Last over / previous over
+    if (/\b(last over|previous over|prev over|recent over)\b/i.test(q)) {
+      const completed = facts.recentOvers.filter((o) => o.completed);
+      const targetOver = completed[completed.length - 1] ?? facts.recentOvers[facts.recentOvers.length - 1];
+      if (!targetOver) {
+        return {
+          answer: 'No over data has been recorded yet in this match cycle.',
+          grounded: true,
+          refused: false,
+          source: 'grounded-local',
+          factsUsed: ['recentOvers'],
+        };
+      }
+      return {
+        answer: `Innings ${targetOver.innings}, Over ${targetOver.over} (${targetOver.completed ? 'completed' : 'in progress'}): ${targetOver.runs} run${targetOver.runs === 1 ? '' : 's'} and ${targetOver.wickets} wicket${targetOver.wickets === 1 ? '' : 's'} (bucket ${targetOver.bucket}; balls: ${targetOver.balls.join(', ')}).`,
+        grounded: true,
+        refused: false,
+        source: 'grounded-local',
+        factsUsed: ['recentOvers'],
+      };
+    }
+
+    // Last ball / recent balls / previous delivery
+    if (/\b(last ball|previous ball|previous delivery|last delivery|recent|latest ball|just happened)\b/i.test(q) && facts.recentBalls.length > 0) {
+      const last = facts.recentBalls[facts.recentBalls.length - 1];
+      return {
+        answer: `Last delivery (#${last.seq}, ${last.ballLabel}): ${last.bowler} to ${last.batter} — ${
+          last.wicket ? 'WICKET!' : `${last.runs} run${last.runs === 1 ? '' : 's'}${last.extraType !== 'none' ? ` (${last.extraType})` : ''}`
+        }. Score: ${last.scoreSummary}.`,
+        grounded: true,
+        refused: false,
+        source: 'grounded-local',
+        factsUsed: ['recentBalls'],
+      };
+    }
+
+    // Active bowler ("who is bowling?")
+    if (/\b(who is bowling|current bowler|bowler now|bowler bowling)\b/i.test(q) && activeInn) {
+      const activeBowler = activeInn.bowlers.find((bw) => bw.active) ?? activeInn.bowlers[activeInn.bowlers.length - 1];
+      if (!activeBowler) {
+        return {
+          answer: 'No bowler has delivered a ball yet in the current innings.',
+          grounded: true,
+          refused: false,
+          source: 'grounded-local',
+          factsUsed: ['innings.bowlers'],
+        };
+      }
+      return {
+        answer: `${activeBowler.name} is currently bowling with figures of ${activeBowler.wickets}/${activeBowler.runs} in ${activeBowler.overs} overs (economy ${activeBowler.economy}).`,
+        grounded: true,
+        refused: false,
+        source: 'grounded-local',
+        factsUsed: ['innings.bowlers'],
+      };
+    }
+
+    // Specific wickets fallen count
+    if (/\b(how many wickets|wickets fallen|wickets lost|wickets down)\b/i.test(q) && activeInn) {
+      const totalWickets = facts.innings.reduce((s, i) => s + i.wickets, 0);
+      return {
+        answer: `${activeInn.battingTeam} have lost ${activeInn.wickets} wicket${activeInn.wickets === 1 ? '' : 's'} in Innings ${activeInn.innings} (${totalWickets} total wicket${totalWickets === 1 ? '' : 's'} in the match so far).`,
+        grounded: true,
+        refused: false,
+        source: 'grounded-local',
+        factsUsed: ['innings.wickets'],
+      };
+    }
+
+    // Specific run rate
+    if (/\b(current run rate|what is the run rate|crr|run rate)\b/i.test(q) && activeInn) {
+      return {
+        answer: `The current run rate for ${activeInn.battingTeam} is ${activeInn.runRate} (${activeInn.runs}/${activeInn.wickets} in ${activeInn.overs} overs).`,
+        grounded: true,
+        refused: false,
+        source: 'grounded-local',
+        factsUsed: ['innings.runRate', 'innings.runs', 'innings.overs'],
+      };
+    }
+
+    // Specific overs completed
+    if (/\b(how many overs|overs completed|overs bowled|current over)\b/i.test(q) && activeInn) {
+      return {
+        answer: `${activeInn.overs} overs have been bowled in Innings ${activeInn.innings} (${activeInn.battingTeam} ${activeInn.runs}/${activeInn.wickets}).`,
+        grounded: true,
+        refused: false,
+        source: 'grounded-local',
+        factsUsed: ['innings.overs'],
+      };
+    }
+
+    // Specific batting team runs
+    if (/\b(how many runs|total runs|runs scored)\b/i.test(q) && activeInn) {
+      return {
+        answer: `${activeInn.battingTeam} have scored ${activeInn.runs} run${activeInn.runs === 1 ? '' : 's'} for ${activeInn.wickets} wicket${activeInn.wickets === 1 ? '' : 's'} in ${activeInn.overs} overs (RR ${activeInn.runRate}).`,
+        grounded: true,
+        refused: false,
+        source: 'grounded-local',
+        factsUsed: ['innings.runs', 'innings.wickets', 'innings.overs'],
+      };
+    }
+
+    // Current score / summary / venue / status
+    if (/\b(score|status|summary|over|wicket|who is batting|batting|bowling|match|venue|where|playing)\b/i.test(q)) {
       const innSummaries = facts.innings
         .map((i) => `${i.battingTeam}: ${i.runs}/${i.wickets} (${i.overs} ov, RR ${i.runRate})`)
         .join(' | ');
@@ -610,20 +713,6 @@ Rules:
         refused: false,
         source: 'grounded-local',
         factsUsed: ['innings', 'statusText'],
-      };
-    }
-
-    // Last ball / recent balls
-    if (/\b(last ball|recent|latest ball|just happened)\b/i.test(q) && facts.recentBalls.length > 0) {
-      const last = facts.recentBalls[facts.recentBalls.length - 1];
-      return {
-        answer: `Last ball (#${last.seq}, ${last.ballLabel}): ${last.bowler} to ${last.batter} — ${
-          last.wicket ? 'WICKET!' : `${last.runs} run${last.runs === 1 ? '' : 's'}${last.extraType !== 'none' ? ` (${last.extraType})` : ''}`
-        }. Score: ${last.scoreSummary}.`,
-        grounded: true,
-        refused: false,
-        source: 'grounded-local',
-        factsUsed: ['recentBalls'],
       };
     }
 

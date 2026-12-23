@@ -23,6 +23,14 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
+process.on('unhandledRejection', (reason) => {
+  console.error('[Krikbuzz Live] Unhandled promise rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[Krikbuzz Live] Uncaught exception:', err);
+});
+
 main().catch((err) => {
   console.error('[Krikbuzz Live] Startup failed:', err instanceof Error ? err.message : err);
   process.exit(1);

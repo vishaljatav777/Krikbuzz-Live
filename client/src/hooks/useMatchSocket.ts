@@ -9,6 +9,7 @@ interface UseMatchSocketOptions {
   onBall: (ball: Ball, scoreboard: Scoreboard) => void;
   onCommentary: (seq: number, commentary: string, source: string) => void;
   onChat: (message: ChatMessage) => void;
+  onChatDeleted?: (messageId: number) => void;
   onLeaderboard: (leaderboard: LeaderboardEntry[], info: { innings: number; over: number; actualRuns: number; actualBucket: string }) => void;
   onInningsSummary: (summary: InningsSummary) => void;
   onSnapshot: (scoreboard: Scoreboard, inningsSummaries: InningsSummary[], replayedCount: number) => void;
@@ -78,6 +79,12 @@ export function useMatchSocket(opts: UseMatchSocketOptions) {
             }
             case 'chat': {
               callbacksRef.current.onChat(msg.message);
+              break;
+            }
+            case 'chat_deleted': {
+              if (typeof msg.messageId === 'number') {
+                callbacksRef.current.onChatDeleted?.(msg.messageId);
+              }
               break;
             }
             case 'leaderboard': {

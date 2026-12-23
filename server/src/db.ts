@@ -252,6 +252,21 @@ export class AppDatabase {
     return doc ?? null;
   }
 
+  async listUsersPublic(limit = 100): Promise<Array<Omit<UserRecord, 'passwordHash'>>> {
+    const docs = await this.users
+      .find({}, { projection: { _id: 0, passwordHash: 0 } })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .toArray();
+    return docs.map((u) => ({
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      role: u.role,
+      createdAt: u.createdAt,
+    }));
+  }
+
   // ---- Matches ----
   async listMatches(): Promise<MatchRecord[]> {
     const docs = await this.matches.find({}, { projection: { _id: 0 } }).toArray();
@@ -391,6 +406,29 @@ export class AppDatabase {
       .toArray();
   }
 
+  async listRecentPredictions(
+    matchId?: string,
+    limit = 100,
+  ): Promise<Array<PredictionRecord & { userName: string; userEmail: string }>> {
+    const filter = matchId ? { matchId } : {};
+    const preds = await this.predictions
+      .find(filter, { projection: { _id: 0 } })
+      .sort({ id: -1 })
+      .limit(limit)
+      .toArray();
+    if (preds.length === 0) return [];
+    const userIds = Array.from(new Set(preds.map((p) => p.userId)));
+    const users = await this.users
+      .find({ id: { $in: userIds } }, { projection: { _id: 0, id: 1, name: 1, email: 1 } })
+      .toArray();
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    return preds.map((p) => ({
+      ...p,
+      userName: userMap.get(p.userId)?.name ?? 'Unknown',
+      userEmail: userMap.get(p.userId)?.email ?? '',
+    }));
+  }
+
   async getLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
     const rows = await this.predictions
       .aggregate<{
@@ -493,6 +531,23 @@ export class AppDatabase {
       .limit(limit)
       .toArray();
     return docs.reverse();
+  }
+
+  async listAllRecentChat(matchId?: string, limit = 100): Promise<ChatMessageRecord[]> {
+    const filter = matchId ? { matchId } : {};
+    return this.chatMessages
+      .find(filter, { projection: { _id: 0 } })
+      .sort({ id: -1 })
+      .limit(limit)
+      .toArray();
+  }
+
+  async deleteChatMessage(id: number): Promise<ChatMessageRecord | null> {
+    const doc = await this.chatMessages.findOneAndDelete(
+      { id },
+      { projection: { _id: 0 } },
+    );
+    return doc ?? null;
   }
 
   // ---- Innings Summaries (G2) ----

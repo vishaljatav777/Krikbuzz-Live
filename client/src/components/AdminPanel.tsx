@@ -40,26 +40,19 @@ export function AdminPanel({ matchId, health, onRefreshHealth }: AdminPanelProps
       </div>
 
       {health && (
-        <div className="space-y-2">
-          <div className="grid grid-cols-3 gap-2 text-center text-xs">
-            <div className="rounded-lg bg-slate-950/70 p-2">
-              <div className="text-[10px] text-slate-500">WS Clients</div>
-              <div className="font-mono font-bold text-emerald-300">{health.wsClients}</div>
-            </div>
-            <div className="rounded-lg bg-slate-950/70 p-2">
-              <div className="text-[10px] text-slate-500">Event Bus</div>
-              <div className="font-mono font-bold text-sky-300">{health.busMode}</div>
-            </div>
-            <div className="rounded-lg bg-slate-950/70 p-2">
-              <div className="text-[10px] text-slate-500">AI Mode</div>
-              <div className="truncate font-mono font-bold text-amber-300">{health.aiProvider}</div>
-            </div>
+        <div className="grid grid-cols-3 gap-2 text-center text-xs">
+          <div className="rounded-lg bg-slate-950/70 p-2">
+            <div className="text-[10px] text-slate-500">WS Clients</div>
+            <div className="font-mono font-bold text-emerald-300">{health.wsClients}</div>
           </div>
-          {health.liveFeed && health.liveFeed.status === 'error' && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
-              CricAPI feed: <strong>{health.liveFeed.error}</strong>
-            </div>
-          )}
+          <div className="rounded-lg bg-slate-950/70 p-2">
+            <div className="text-[10px] text-slate-500">Event Bus</div>
+            <div className="font-mono font-bold text-sky-300">{health.busMode}</div>
+          </div>
+          <div className="rounded-lg bg-slate-950/70 p-2">
+            <div className="text-[10px] text-slate-500">AI Mode</div>
+            <div className="truncate font-mono font-bold text-amber-300">{health.aiProvider}</div>
+          </div>
         </div>
       )}
 

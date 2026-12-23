@@ -100,6 +100,7 @@ export class BallSimulator {
   private running = false;
   private tickInFlight = false;
   private readonly states = new Map<string, MatchRuntimeState>();
+  private readonly commentaryInFlight = new Set<string>();
 
   constructor(
     private readonly db: AppDatabase,
@@ -324,24 +325,31 @@ export class BallSimulator {
       scoreboard: updatedScoreboard,
     });
 
-    // 2. Fire-and-forget async AI commentary (M6a)
-    setImmediate(() => {
-      void this.ai
-        .generateBallCommentary(savedBall)
-        .then(async ({ commentary, source }) => {
-          await this.db.updateBallCommentary(matchId, savedBall.seq, commentary, source);
-          this.bus.publish({
-            type: 'commentary',
-            matchId,
-            seq: savedBall.seq,
-            commentary,
-            source,
+    // 2. Fire-and-forget async AI commentary with dedup guard (M6a)
+    const commKey = `${matchId}:${savedBall.seq}`;
+    if (!this.commentaryInFlight.has(commKey) && !savedBall.commentary) {
+      this.commentaryInFlight.add(commKey);
+      setImmediate(() => {
+        void this.ai
+          .generateBallCommentary(savedBall)
+          .then(async ({ commentary, source }) => {
+            await this.db.updateBallCommentary(matchId, savedBall.seq, commentary, source);
+            this.bus.publish({
+              type: 'commentary',
+              matchId,
+              seq: savedBall.seq,
+              commentary,
+              source,
+            });
+          })
+          .catch(() => {
+            // Never crash live feed on commentary error
+          })
+          .finally(() => {
+            this.commentaryInFlight.delete(commKey);
           });
-        })
-        .catch(() => {
-          // Never crash live feed on commentary error
-        });
-    });
+      });
+    }
 
     const activeInnAfter = updatedScoreboard.inningsList.find((i) => i.innings === currentInnings);
     const inningsJustEnded = Boolean(activeInnAfter?.completed);

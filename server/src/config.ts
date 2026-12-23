@@ -18,8 +18,6 @@ export interface AppConfig {
   simulatorEnabled: boolean;
   simulatorIntervalMs: number;
   simulatorOversPerInnings: number;
-  cricApiKey: string;
-  liveFeedIntervalMs: number;
   redisUrl: string;
   geminiApiKey: string;
   geminiModel: string;
@@ -57,8 +55,6 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     simulatorEnabled: (process.env.SIMULATOR_ENABLED ?? 'true').toLowerCase() !== 'false',
     simulatorIntervalMs: Math.max(500, Number(process.env.SIMULATOR_INTERVAL_MS ?? 2500)),
     simulatorOversPerInnings: Math.max(1, Number(process.env.SIMULATOR_OVERS_PER_INNINGS ?? 5)),
-    cricApiKey: (process.env.CRICAPI_KEY ?? '').trim(),
-    liveFeedIntervalMs: Math.max(15_000, Number(process.env.LIVE_FEED_INTERVAL_MS ?? 60_000)),
     redisUrl: (process.env.REDIS_URL ?? '').trim(),
     geminiApiKey: (process.env.GEMINI_API_KEY ?? '').trim(),
     geminiModel: process.env.GEMINI_MODEL ?? 'gemini-2.0-flash',

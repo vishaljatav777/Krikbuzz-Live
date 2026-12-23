@@ -2,32 +2,23 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { Activity, ArrowRight, MessageSquare, Radio, Sparkles, Target, Trophy } from 'lucide-react';
 import { api } from '../api';
-import { LiveMatchesStrip } from '../components/LiveMatchesStrip';
-import type { HealthInfo, LiveApiMatch, LiveFeedState, MatchInfo, Scoreboard } from '../types';
+import type { HealthInfo, MatchInfo, Scoreboard } from '../types';
 
 export function HomePage() {
   const [searchParams] = useSearchParams();
   const [matches, setMatches] = useState<Array<MatchInfo & { scoreboard: Scoreboard }>>([]);
-  const [liveMatches, setLiveMatches] = useState<LiveApiMatch[]>([]);
-  const [liveState, setLiveState] = useState<LiveFeedState | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const [refreshingLive, setRefreshingLive] = useState(false);
 
   const matchRedirect = searchParams.get('match');
 
   useEffect(() => {
     void Promise.all([
       api.getMatches().catch(() => ({ matches: [] })),
-      api.getLiveMatches().catch(() => null),
       api.health().catch(() => null),
     ])
-      .then(([mRes, lRes, hRes]) => {
+      .then(([mRes, hRes]) => {
         setMatches(mRes.matches);
-        if (lRes) {
-          setLiveMatches(lRes.matches);
-          setLiveState(lRes.state);
-        }
         if (hRes) setHealth(hRes);
       })
       .finally(() => setLoading(false));
@@ -91,23 +82,6 @@ export function HomePage() {
           )}
         </div>
       </section>
-
-      {/* External Real Live Matches Strip (shown only when valid CricAPI data loads) */}
-      <LiveMatchesStrip
-        matches={liveMatches}
-        state={liveState}
-        refreshing={refreshingLive}
-        onRefresh={() => {
-          setRefreshingLive(true);
-          void api
-            .refreshLiveMatches()
-            .then((res) => {
-              setLiveMatches(res.matches);
-              setLiveState(res.state);
-            })
-            .finally(() => setRefreshingLive(false));
-        }}
-      />
 
       {/* Match Cards */}
       <section className="space-y-3">

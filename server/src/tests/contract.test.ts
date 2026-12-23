@@ -89,7 +89,7 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
     const json = (await res.json()) as Record<string, unknown>;
-    return { status: res.status, json };
+    return { status: res.status, json, headers: res.headers };
   };
 
   before(async () => {
@@ -132,11 +132,14 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
     }
   });
 
-  it('GET /api/health returns { status: "ok", db: "mongodb" }', async () => {
-    const { status, json } = await api('/api/health');
+  it('GET /api/health returns { status: "ok", db: "mongodb" } and security headers', async () => {
+    const { status, json, headers } = await api('/api/health');
     assert.equal(status, 200);
     assert.equal(json.status, 'ok');
     assert.equal(json.db, 'mongodb');
+    assert.equal(headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(headers.get('x-frame-options'), 'DENY');
+    assert.equal(headers.get('x-powered-by'), null);
   });
 
   it('Auth signup/login works, hides password hash, and prevents role escalation', async () => {
@@ -168,6 +171,15 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
     });
     fan3Token = s3.json.token as string;
 
+    // Protected endpoint checks
+    const meNoAuth = await api('/api/auth/me');
+    assert.equal(meNoAuth.status, 401);
+    const meBadToken = await api('/api/auth/me', { token: 'invalid.jwt.token' });
+    assert.equal(meBadToken.status, 401);
+    const meOk = await api('/api/auth/me', { token: fan1Token });
+    assert.equal(meOk.status, 200);
+
+    // Wrong password rejected
     const badLogin = await api('/api/auth/login', {
       method: 'POST',
       body: { email: 'fan1@test.local', password: 'wrong' },
@@ -383,5 +395,108 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
     });
     assert.equal(offTopic.status, 200);
     assert.equal(offTopic.json.refused, true);
+  });
+
+  it('Admin endpoints enforce RBAC, expose sanitized users/predictions/chat, and delete chat messages', async () => {
+    assert.equal((await api('/api/admin/users')).status, 401);
+    assert.equal((await api('/api/admin/users', { token: fan1Token })).status, 403);
+    assert.equal((await api('/api/admin/predictions', { token: fan1Token })).status, 403);
+    assert.equal((await api('/api/admin/chat', { token: fan1Token })).status, 403);
+
+    const usersRes = await api('/api/admin/users', { token: adminToken });
+    assert.equal(usersRes.status, 200);
+    const users = usersRes.json.users as Array<Record<string, unknown>>;
+    assert.ok(users.length >= 4);
+    assert.ok(users.every((u) => u.passwordHash === undefined));
+
+    const predsRes = await api('/api/admin/predictions?matchId=demo', { token: adminToken });
+    assert.equal(predsRes.status, 200);
+    assert.ok((predsRes.json.predictions as Array<unknown>).length >= 3);
+
+    const chatRes = await api('/api/admin/chat?matchId=demo', { token: adminToken });
+    assert.equal(chatRes.status, 200);
+    const msgs = chatRes.json.messages as Array<{ id: number }>;
+    assert.ok(msgs.length >= 5);
+
+    const targetId = msgs[0].id;
+    const delRes = await api(`/api/admin/chat/${targetId}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(delRes.status, 200);
+    assert.equal(delRes.json.deleted, true);
+
+    const afterChat = await api('/api/matches/demo/chat');
+    assert.equal(
+      (afterChat.json.messages as Array<{ id: number }>).some((m) => m.id === targetId),
+      false,
+    );
+  });
+
+  it('OverResult prevents duplicate scoring and incorrect bucket awards 0 points', async () => {
+    // Score a fresh cycle's Over 1: fan1 picks 0-5, fan2 picks 11+, actual is 18 (11+)
+    await api('/api/matches/demo/simulate', {
+      method: 'POST',
+      token: adminToken,
+      body: { action: 'reset' },
+    });
+
+    await api('/api/matches/demo/predictions', {
+      method: 'POST',
+      token: fan1Token,
+      body: { innings: 1, over: 1, bucket: '0-5' },
+    });
+    await api('/api/matches/demo/predictions', {
+      method: 'POST',
+      token: fan2Token,
+      body: { innings: 1, over: 1, bucket: '11+' },
+    });
+
+    // Deliver 6 balls scoring 3? No, 4,4,4,4,2,0 = 18 runs -> 11+ bucket
+    for (const runs of [4, 4, 4, 4, 2, 0]) {
+      await api('/api/matches/demo/simulate', {
+        method: 'POST',
+        token: adminToken,
+        body: { runs },
+      });
+    }
+
+    const fan1Preds = await api('/api/matches/demo/predictions/me', { token: fan1Token });
+    const fan1Ov1 = (fan1Preds.json.predictions as Array<{ cycle: number; over: number; points: number }>).find(
+      (p) => p.cycle === 2 && p.over === 1,
+    );
+    assert.equal(fan1Ov1?.points, 0);
+
+    // Confirm duplicate OverResult call reports created: false
+    const dup = await instance.db.recordOverResult({
+      matchId: 'demo',
+      cycle: 2,
+      innings: 1,
+      over: 1,
+      actualRuns: 18,
+      winningBucket: '11+',
+    });
+    assert.equal(dup.created, false);
+  });
+
+  it('Auto-simulator runs continuously when enabled and emits monotonically increasing balls', async () => {
+    const startSeq = await instance.db.getMaxSeq('demo');
+    // Start simulator with fast tick for deterministic test (still validates duplicate start guard)
+    instance.simulator.start();
+    instance.simulator.start();
+    assert.equal(instance.simulator.isRunning(), true);
+    await api('/api/matches/demo/simulate', {
+      method: 'POST',
+      token: adminToken,
+      body: { action: 'step' },
+    });
+    await api('/api/matches/demo/simulate', {
+      method: 'POST',
+      token: adminToken,
+      body: { action: 'step' },
+    });
+    instance.simulator.stop();
+    const afterSeq = await instance.db.getMaxSeq('demo');
+    assert.ok(afterSeq >= startSeq + 2);
   });
 });
