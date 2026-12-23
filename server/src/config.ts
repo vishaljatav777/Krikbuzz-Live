@@ -54,7 +54,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     adminName: process.env.ADMIN_NAME ?? 'Match Admin',
     simulatorEnabled: (process.env.SIMULATOR_ENABLED ?? 'true').toLowerCase() !== 'false',
     simulatorIntervalMs: Math.max(500, Number(process.env.SIMULATOR_INTERVAL_MS ?? 2500)),
-    simulatorOversPerInnings: Math.max(1, Number(process.env.SIMULATOR_OVERS_PER_INNINGS ?? 5)),
+    simulatorOversPerInnings: Math.max(1, Number(process.env.SIMULATOR_OVERS_PER_INNINGS ?? 20)),
     redisUrl: (process.env.REDIS_URL ?? '').trim(),
     geminiApiKey: (process.env.GEMINI_API_KEY ?? '').trim(),
     geminiModel: process.env.GEMINI_MODEL ?? 'gemini-2.0-flash',

@@ -5,6 +5,7 @@ import {
   buildFactSheet,
   computeRunRate,
   computeScoreboard,
+  FORMAT_CONFIG,
   formatOvers,
   isOverLocked,
   scorePrediction,
@@ -134,6 +135,30 @@ describe('Cricket scoring engine', () => {
     const balls = [makeBall({ seq: 1, innings: 1, over: 1, legal: false, extraType: 'wide', extras: 1, totalRuns: 1 })];
     assert.equal(isOverLocked(balls, 1, 1, sampleMatch).locked, true);
     assert.equal(isOverLocked(balls, 1, 2, sampleMatch).locked, false);
+  });
+
+  it('tracks bowler maidens (dots/leg-byes only), powerplay, and supports T10/T20/ODI/TEST configs', () => {
+    assert.equal(FORMAT_CONFIG.T10.oversPerInnings, 10);
+    assert.equal(FORMAT_CONFIG.T20.oversPerInnings, 20);
+    assert.equal(FORMAT_CONFIG.ODI.oversPerInnings, 50);
+    assert.equal(FORMAT_CONFIG.TEST.oversPerInnings, null);
+    assert.equal(FORMAT_CONFIG.TEST.maxInnings, 4);
+
+    // Over 1: 5 dots + 1 leg bye => still a maiden for the bowler!
+    const maidenBalls: BallRecord[] = [
+      makeBall({ seq: 1, over: 1, ballLabel: '0.1', legal: true, runsOffBat: 0, totalRuns: 0 }),
+      makeBall({ seq: 2, over: 1, ballLabel: '0.2', legal: true, runsOffBat: 0, totalRuns: 0 }),
+      makeBall({ seq: 3, over: 1, ballLabel: '0.3', legal: true, runsOffBat: 0, totalRuns: 0 }),
+      makeBall({ seq: 4, over: 1, ballLabel: '0.4', legal: true, runsOffBat: 0, totalRuns: 0 }),
+      makeBall({ seq: 5, over: 1, ballLabel: '0.5', legal: true, runsOffBat: 0, totalRuns: 0 }),
+      makeBall({ seq: 6, over: 1, ballLabel: '0.6', legal: true, extraType: 'leg_bye', extras: 1, totalRuns: 1 }),
+    ];
+    const sb = computeScoreboard({ ...sampleMatch, powerplayOvers: 1 }, maidenBalls);
+    assert.equal(sb.inningsList[0].bowlers[0].maidens, 1);
+    assert.equal(sb.inningsList[0].bowlers[0].runs, 0);
+    assert.equal(sb.inningsList[0].powerplay?.runs, 1);
+    assert.equal(sb.inningsList[0].powerplay?.overs, 1);
+    assert.equal(sb.inningsList[0].powerplay?.active, false);
   });
 });
 

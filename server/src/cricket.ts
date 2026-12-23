@@ -5,11 +5,61 @@ import type {
   FallOfWicket,
   InningsScoreboard,
   LeaderboardEntry,
+  MatchFormat,
   MatchRecord,
   OverSummary,
   PredictionBucket,
   Scoreboard,
 } from './types.js';
+
+export interface FormatSpec {
+  format: MatchFormat;
+  label: string;
+  oversPerInnings: number | null; // null for Test (unlimited overs)
+  maxInnings: number;
+  powerplayOvers: number;
+  ballColor: 'white' | 'red';
+  maxOversPerBowler: number | null;
+}
+
+export const FORMAT_CONFIG: Record<MatchFormat, FormatSpec> = {
+  T10: {
+    format: 'T10',
+    label: 'T10',
+    oversPerInnings: 10,
+    maxInnings: 2,
+    powerplayOvers: 3,
+    ballColor: 'white',
+    maxOversPerBowler: 2,
+  },
+  T20: {
+    format: 'T20',
+    label: 'T20 International',
+    oversPerInnings: 20,
+    maxInnings: 2,
+    powerplayOvers: 6,
+    ballColor: 'white',
+    maxOversPerBowler: 4,
+  },
+  ODI: {
+    format: 'ODI',
+    label: 'One Day International',
+    oversPerInnings: 50,
+    maxInnings: 2,
+    powerplayOvers: 10,
+    ballColor: 'white',
+    maxOversPerBowler: 10,
+  },
+  TEST: {
+    format: 'TEST',
+    label: 'Test Match',
+    oversPerInnings: null,
+    maxInnings: 4,
+    powerplayOvers: 0,
+    ballColor: 'red',
+    maxOversPerBowler: null,
+  },
+};
 
 export const BUCKETS: readonly PredictionBucket[] = ['0-5', '6-10', '11+'] as const;
 
@@ -71,6 +121,7 @@ function buildInningsScoreboard(
   defaultBowlingTeam: string,
   oversPerInnings: number,
   target: number | null,
+  powerplayOvers = 0,
 ): InningsScoreboard {
   let runs = 0;
   let wickets = 0;
@@ -80,6 +131,10 @@ function buildInningsScoreboard(
   const batterMap = new Map<string, BatterStats>();
   const bowlerMap = new Map<string, BowlerStats>();
   const fallOfWickets: FallOfWicket[] = [];
+  // Track runs conceded by bowler per over for accurate maiden calculation
+  const bowlerOvers = new Map<string, { bowler: string; legalBalls: number; runsCharged: number }>();
+  let ppRuns = 0;
+  let ppWickets = 0;
 
   const ensureBatter = (name: string): BatterStats => {
     let entry = batterMap.get(name);
@@ -107,6 +162,7 @@ function buildInningsScoreboard(
         name,
         legalBalls: 0,
         overs: '0.0',
+        maidens: 0,
         runs: 0,
         wickets: 0,
         economy: 0,
@@ -145,17 +201,35 @@ function buildInningsScoreboard(
 
     const bowler = ensureBowler(ball.bowler);
     if (ball.legal) bowler.legalBalls += 1;
+    let runsChargedToBowler = 0;
     if (ball.extraType === 'wide') {
       bowler.wides += 1;
-      bowler.runs += ball.totalRuns;
+      runsChargedToBowler = ball.totalRuns;
     } else if (ball.extraType === 'no_ball') {
       bowler.noBalls += 1;
-      bowler.runs += ball.totalRuns;
+      runsChargedToBowler = ball.totalRuns;
     } else if (ball.extraType === 'bye' || ball.extraType === 'leg_bye') {
       // byes and leg-byes are NOT charged to the bowler
+      runsChargedToBowler = 0;
     } else {
-      bowler.runs += ball.totalRuns;
+      runsChargedToBowler = ball.totalRuns;
     }
+    bowler.runs += runsChargedToBowler;
+
+    const overKey = `${ball.over}:${ball.bowler}`;
+    let bo = bowlerOvers.get(overKey);
+    if (!bo) {
+      bo = { bowler: ball.bowler, legalBalls: 0, runsCharged: 0 };
+      bowlerOvers.set(overKey, bo);
+    }
+    if (ball.legal) bo.legalBalls += 1;
+    bo.runsCharged += runsChargedToBowler;
+
+    if (powerplayOvers > 0 && ball.over <= powerplayOvers) {
+      ppRuns += ball.totalRuns;
+      if (ball.wicket) ppWickets += 1;
+    }
+
     if (ball.legal && ball.totalRuns === 0 && !ball.wicket) {
       bowler.dots += 1;
     }
@@ -184,6 +258,14 @@ function buildInningsScoreboard(
         bowler: ball.bowler,
         seq: ball.seq,
       });
+    }
+  }
+
+  // Apply maidens (completed 6-legal-ball over with 0 runs charged to bowler)
+  for (const bo of bowlerOvers.values()) {
+    if (bo.legalBalls >= 6 && bo.runsCharged === 0) {
+      const bw = bowlerMap.get(bo.bowler);
+      if (bw) bw.maidens += 1;
     }
   }
 
@@ -218,6 +300,15 @@ function buildInningsScoreboard(
     batters,
     bowlers,
     fallOfWickets,
+    powerplay:
+      powerplayOvers > 0
+        ? {
+            overs: powerplayOvers,
+            runs: ppRuns,
+            wickets: ppWickets,
+            active: !completed && legalBalls < powerplayOvers * 6,
+          }
+        : undefined,
     completed,
   };
 }
@@ -255,6 +346,10 @@ export function computeScoreboard(match: MatchRecord, cycleBalls: BallRecord[]):
   const inn1Balls = cycleBalls.filter((b) => b.innings === 1);
   const inn2Balls = cycleBalls.filter((b) => b.innings === 2);
 
+  const ppOvers =
+    match.powerplayOvers ??
+    Math.max(0, Math.min(match.oversPerInnings, Math.round(match.oversPerInnings * 0.3)));
+
   const inn1 = buildInningsScoreboard(
     1,
     inn1Balls,
@@ -262,6 +357,7 @@ export function computeScoreboard(match: MatchRecord, cycleBalls: BallRecord[]):
     match.teamB,
     match.oversPerInnings,
     null,
+    ppOvers,
   );
   const target = inn1.completed ? inn1.runs + 1 : null;
   const inn2 = buildInningsScoreboard(
@@ -271,6 +367,7 @@ export function computeScoreboard(match: MatchRecord, cycleBalls: BallRecord[]):
     match.teamA,
     match.oversPerInnings,
     target,
+    ppOvers,
   );
 
   const isInnings2 = inn2Balls.length > 0 || inn1.completed;
@@ -340,7 +437,10 @@ export function computeScoreboard(match: MatchRecord, cycleBalls: BallRecord[]):
     }
     statusText = resultText;
   } else if (currentInnings === 2 && target !== null && runsNeeded !== null && ballsRemaining !== null) {
-    statusText = `${inn2.battingTeam} need ${runsNeeded} run${runsNeeded === 1 ? '' : 's'} in ${ballsRemaining} ball${ballsRemaining === 1 ? '' : 's'}`;
+    statusText =
+      inn2Balls.length === 0
+        ? `Innings Break · ${inn2.battingTeam} need ${runsNeeded} run${runsNeeded === 1 ? '' : 's'} in ${ballsRemaining} balls`
+        : `${inn2.battingTeam} need ${runsNeeded} run${runsNeeded === 1 ? '' : 's'} in ${ballsRemaining} ball${ballsRemaining === 1 ? '' : 's'}`;
   } else if (activeBalls.length > 0) {
     statusText = `1st Innings · ${inn1.battingTeam} batting (CRR ${inn1.runRate.toFixed(2)})`;
   }

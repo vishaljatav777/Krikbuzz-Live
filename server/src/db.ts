@@ -159,12 +159,60 @@ export class AppDatabase {
       });
     }
 
+    const indiaXI = [
+      { name: 'Rohit Sharma', role: 'Opening Batter', isCaptain: true },
+      { name: 'Virat Kohli', role: 'Top-Order Batter' },
+      { name: 'Suryakumar Yadav', role: 'Middle-Order Batter' },
+      { name: 'Rishabh Pant', role: 'Wicketkeeper', isWicketKeeper: true },
+      { name: 'Hardik Pandya', role: 'All-Rounder' },
+      { name: 'Ravindra Jadeja', role: 'All-Rounder' },
+      { name: 'Axar Patel', role: 'All-Rounder' },
+      { name: 'Kuldeep Yadav', role: 'Spin Bowler' },
+      { name: 'Jasprit Bumrah', role: 'Fast Bowler' },
+      { name: 'Arshdeep Singh', role: 'Fast Bowler' },
+      { name: 'Mohammed Siraj', role: 'Fast Bowler' },
+    ];
+    const ausXI = [
+      { name: 'Travis Head', role: 'Opening Batter' },
+      { name: 'Mitchell Marsh', role: 'All-Rounder', isCaptain: true },
+      { name: 'David Warner', role: 'Opening Batter' },
+      { name: 'Glenn Maxwell', role: 'All-Rounder' },
+      { name: 'Marcus Stoinis', role: 'All-Rounder' },
+      { name: 'Tim David', role: 'Finisher' },
+      { name: 'Matthew Wade', role: 'Wicketkeeper', isWicketKeeper: true },
+      { name: 'Pat Cummins', role: 'Fast Bowler' },
+      { name: 'Mitchell Starc', role: 'Fast Bowler' },
+      { name: 'Adam Zampa', role: 'Spin Bowler' },
+      { name: 'Josh Hazlewood', role: 'Fast Bowler' },
+    ];
+    const slXI = [
+      { name: 'Pathum Nissanka', role: 'Opening Batter' },
+      { name: 'Kusal Mendis', role: 'Wicketkeeper', isWicketKeeper: true },
+      { name: 'Kusal Perera', role: 'Top-Order Batter' },
+      { name: 'Charith Asalanka', role: 'Middle-Order Batter', isCaptain: true },
+      { name: 'Kamindu Mendis', role: 'All-Rounder' },
+      { name: 'Dasun Shanaka', role: 'All-Rounder' },
+      { name: 'Wanindu Hasaranga', role: 'All-Rounder' },
+      { name: 'Maheesh Theekshana', role: 'Spin Bowler' },
+      { name: 'Matheesha Pathirana', role: 'Fast Bowler' },
+      { name: 'Dushmantha Chameera', role: 'Fast Bowler' },
+      { name: 'Dilshan Madushanka', role: 'Fast Bowler' },
+    ];
+
+    const ppOvers = Math.max(1, Math.min(options.oversPerInnings, Math.round(options.oversPerInnings * 0.3)));
+
     await this.matches.updateOne(
       { id: 'demo' },
       {
         $set: {
           oversPerInnings: options.oversPerInnings,
           format: `T${options.oversPerInnings}`,
+          matchFormat: 'T20',
+          maxInnings: 2,
+          powerplayOvers: ppOvers,
+          ballColor: 'white',
+          toss: 'India won the toss and elected to bat first',
+          playingXI: { teamA: indiaXI, teamB: ausXI },
         },
         $setOnInsert: {
           id: 'demo',
@@ -189,6 +237,12 @@ export class AppDatabase {
       {
         $set: {
           oversPerInnings: options.oversPerInnings,
+          matchFormat: 'T20',
+          maxInnings: 2,
+          powerplayOvers: ppOvers,
+          ballColor: 'white',
+          toss: 'Sri Lanka won the toss and elected to bowl first',
+          playingXI: { teamA: indiaXI, teamB: slXI },
         },
         $setOnInsert: {
           id: 'ind-sl-1st-t20i-2026',
@@ -289,6 +343,30 @@ export class AppDatabase {
       { returnDocument: 'after', projection: { _id: 0 } },
     );
     return updated?.currentCycle ?? 1;
+  }
+
+  async updateMatchFixture(
+    matchId: string,
+    fixture: Pick<
+      MatchRecord,
+      | 'title'
+      | 'shortTitle'
+      | 'series'
+      | 'venue'
+      | 'teamA'
+      | 'teamAShort'
+      | 'teamB'
+      | 'teamBShort'
+      | 'toss'
+      | 'playingXI'
+    >,
+  ): Promise<MatchRecord | null> {
+    const updated = await this.matches.findOneAndUpdate(
+      { id: matchId },
+      { $set: { ...fixture, status: 'live' } },
+      { returnDocument: 'after', projection: { _id: 0 } },
+    );
+    return updated ?? null;
   }
 
   // ---- Balls ----

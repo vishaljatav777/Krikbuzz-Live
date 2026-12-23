@@ -196,10 +196,11 @@ export function MatchPage() {
       setScoreboard(nextSb);
       setInningsSummaries(summaries);
     },
-    onMatchReset: (nextSb, cycle) => {
+    onMatchReset: (nextSb, cycle, nextMatch) => {
       setScoreboard(nextSb);
       setInningsSummaries([]);
-      setMatch((prev) => (prev ? { ...prev, currentCycle: cycle } : prev));
+      setBalls([]);
+      setMatch((prev) => (nextMatch ? nextMatch : prev ? { ...prev, currentCycle: cycle } : prev));
     },
   });
 

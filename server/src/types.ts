@@ -16,6 +16,16 @@ export type ExtraType = 'none' | 'wide' | 'no_ball' | 'bye' | 'leg_bye';
 export type WicketType = 'none' | 'bowled' | 'caught' | 'lbw' | 'run_out' | 'stumped';
 export type PredictionBucket = '0-5' | '6-10' | '11+';
 
+export type MatchFormat = 'T10' | 'T20' | 'ODI' | 'TEST';
+export type BallColor = 'white' | 'red' | 'pink';
+
+export interface PlayerInfo {
+  name: string;
+  role: string;
+  isCaptain?: boolean;
+  isWicketKeeper?: boolean;
+}
+
 export interface MatchRecord {
   id: string;
   title: string;
@@ -27,7 +37,16 @@ export interface MatchRecord {
   teamB: string;
   teamBShort: string;
   format: string;
+  matchFormat?: MatchFormat;
   oversPerInnings: number;
+  maxInnings?: number;
+  powerplayOvers?: number;
+  ballColor?: BallColor;
+  toss?: string;
+  playingXI?: {
+    teamA: PlayerInfo[];
+    teamB: PlayerInfo[];
+  };
   status: 'live' | 'upcoming' | 'completed';
   currentCycle: number;
   createdAt: string;
@@ -77,6 +96,7 @@ export interface BowlerStats {
   name: string;
   legalBalls: number;
   overs: string;
+  maidens: number;
   runs: number;
   wickets: number;
   economy: number;
@@ -126,6 +146,12 @@ export interface InningsScoreboard {
   batters: BatterStats[];
   bowlers: BowlerStats[];
   fallOfWickets: FallOfWicket[];
+  powerplay?: {
+    overs: number;
+    runs: number;
+    wickets: number;
+    active: boolean;
+  };
   completed: boolean;
 }
 
@@ -290,6 +316,7 @@ export interface MatchResetWsMessage {
   type: 'match_reset';
   matchId: string;
   cycle: number;
+  match?: MatchRecord;
   scoreboard: Scoreboard;
 }
 

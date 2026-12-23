@@ -14,7 +14,7 @@ services:
       - key: SIMULATOR_INTERVAL_MS
         value: "2500"
       - key: SIMULATOR_OVERS_PER_INNINGS
-        value: "5"
+        value: "20"
       - key: MONGODB_URI
         sync: false
       - key: MONGODB_DB_NAME

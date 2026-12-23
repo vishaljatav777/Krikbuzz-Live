@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Radio, Sparkles, Trophy } from 'lucide-react';
+import { ChevronDown, ChevronUp, Radio, Sparkles, Trophy, Users } from 'lucide-react';
 import type { InningsSummary, MatchInfo, Scoreboard } from '../types';
 
 interface ScoreboardHeroProps {
@@ -25,6 +25,7 @@ export function ScoreboardHero({
   flashType,
 }: ScoreboardHeroProps) {
   const [showFullCard, setShowFullCard] = useState(false);
+  const [showPlayingXI, setShowPlayingXI] = useState(false);
 
   const activeInn =
     scoreboard.inningsList.find((i) => i.innings === scoreboard.currentInnings) ??
@@ -81,6 +82,25 @@ export function ScoreboardHero({
             </div>
 
             <p className="mt-1.5 text-sm font-medium text-amber-300/95">{scoreboard.statusText}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+              {match.toss && <span>{match.toss}</span>}
+              {match.ballColor && (
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300">
+                  {match.ballColor} ball
+                </span>
+              )}
+              {activeInn?.powerplay && (
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    activeInn.powerplay.active
+                      ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  PP (1–{activeInn.powerplay.overs}): {activeInn.powerplay.runs}/{activeInn.powerplay.wickets}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
@@ -321,6 +341,7 @@ export function ScoreboardHero({
                       <tr className="border-b border-slate-800/80 text-[10px] uppercase tracking-wider text-slate-500">
                         <th className="py-1.5 pr-2">Bowler</th>
                         <th className="py-1.5 px-2 text-right">O</th>
+                        <th className="py-1.5 px-2 text-right">M</th>
                         <th className="py-1.5 px-2 text-right">R</th>
                         <th className="py-1.5 px-2 text-right">W</th>
                         <th className="py-1.5 pl-2 text-right">Econ</th>
@@ -336,6 +357,9 @@ export function ScoreboardHero({
                           <td className="py-1.5 px-2 text-right font-mono text-slate-300 tabular-nums">
                             {bw.overs}
                           </td>
+                          <td className="py-1.5 px-2 text-right font-mono text-slate-400 tabular-nums">
+                            {bw.maidens}
+                          </td>
                           <td className="py-1.5 px-2 text-right font-mono text-slate-300 tabular-nums">
                             {bw.runs}
                           </td>
@@ -350,9 +374,59 @@ export function ScoreboardHero({
                     </tbody>
                   </table>
                 </div>
+
+                {inn.fallOfWickets.length > 0 && (
+                  <div className="rounded-lg bg-slate-950/60 px-3 py-2 text-[11px] text-slate-400">
+                    <span className="font-semibold text-slate-300">Fall of wickets: </span>
+                    {inn.fallOfWickets
+                      .map((f) => `${f.runs}/${f.wicketNumber} (${f.batter}, ${f.overs})`)
+                      .join(', ')}
+                  </div>
+                )}
               </div>
             ))}
           </div>
+        )}
+
+        {/* Playing XI Toggle */}
+        {match.playingXI && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowPlayingXI((v) => !v)}
+              className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-950/50 py-2 text-xs font-semibold text-slate-400 transition hover:border-slate-700 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <Users className="h-3.5 w-3.5" />
+              {showPlayingXI ? 'Hide Playing XI' : 'View Playing XI (11 vs 11)'}
+            </button>
+
+            {showPlayingXI && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {[
+                  { team: match.teamA, players: match.playingXI.teamA },
+                  { team: match.teamB, players: match.playingXI.teamB },
+                ].map((side) => (
+                  <div key={side.team} className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3">
+                    <h4 className="mb-2 text-xs font-bold text-emerald-300">
+                      {side.team} ({side.players.length})
+                    </h4>
+                    <ul className="space-y-1 text-xs">
+                      {side.players.map((p) => (
+                        <li key={p.name} className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium text-slate-200">
+                            {p.name}
+                            {p.isCaptain && <span className="ml-1 text-[10px] font-bold text-amber-300">(C)</span>}
+                            {p.isWicketKeeper && <span className="ml-1 text-[10px] font-bold text-sky-300">(WK)</span>}
+                          </span>
+                          <span className="shrink-0 text-[10px] text-slate-500">{p.role}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>

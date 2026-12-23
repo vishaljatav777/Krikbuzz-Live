@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Ball, ChatMessage, InningsSummary, LeaderboardEntry, Scoreboard } from '../types';
+import type { Ball, ChatMessage, InningsSummary, LeaderboardEntry, MatchInfo, Scoreboard } from '../types';
 
 export type WsStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -13,7 +13,7 @@ interface UseMatchSocketOptions {
   onLeaderboard: (leaderboard: LeaderboardEntry[], info: { innings: number; over: number; actualRuns: number; actualBucket: string }) => void;
   onInningsSummary: (summary: InningsSummary) => void;
   onSnapshot: (scoreboard: Scoreboard, inningsSummaries: InningsSummary[], replayedCount: number) => void;
-  onMatchReset: (scoreboard: Scoreboard, cycle: number) => void;
+  onMatchReset: (scoreboard: Scoreboard, cycle: number, nextMatch?: MatchInfo) => void;
 }
 
 export function useMatchSocket(opts: UseMatchSocketOptions) {
@@ -115,7 +115,7 @@ export function useMatchSocket(opts: UseMatchSocketOptions) {
               break;
             }
             case 'match_reset': {
-              callbacksRef.current.onMatchReset(msg.scoreboard, msg.cycle);
+              callbacksRef.current.onMatchReset(msg.scoreboard, msg.cycle, msg.match);
               break;
             }
             default:

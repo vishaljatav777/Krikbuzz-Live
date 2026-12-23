@@ -78,7 +78,133 @@ const TEAM_ROSTERS: Record<string, { batters: string[]; bowlers: string[] }> = {
       'Glenn Maxwell',
     ],
   },
+  England: {
+    batters: [
+      'Jos Buttler',
+      'Phil Salt',
+      'Will Jacks',
+      'Jonny Bairstow',
+      'Harry Brook',
+      'Liam Livingstone',
+      'Moeen Ali',
+      'Sam Curran',
+      'Jofra Archer',
+      'Adil Rashid',
+      'Mark Wood',
+    ],
+    bowlers: [
+      'Jofra Archer',
+      'Mark Wood',
+      'Adil Rashid',
+      'Sam Curran',
+      'Liam Livingstone',
+    ],
+  },
+  'South Africa': {
+    batters: [
+      'Quinton de Kock',
+      'Reeza Hendricks',
+      'Aiden Markram',
+      'Heinrich Klaasen',
+      'David Miller',
+      'Tristan Stubbs',
+      'Marco Jansen',
+      'Keshav Maharaj',
+      'Kagiso Rabada',
+      'Anrich Nortje',
+      'Tabraiz Shamsi',
+    ],
+    bowlers: [
+      'Kagiso Rabada',
+      'Anrich Nortje',
+      'Marco Jansen',
+      'Keshav Maharaj',
+      'Tabraiz Shamsi',
+    ],
+  },
 };
+
+function toXI(team: string, captain: string, wk: string) {
+  const roster = TEAM_ROSTERS[team] ?? TEAM_ROSTERS.India;
+  return roster.batters.map((name, idx) => ({
+    name,
+    role:
+      name === wk
+        ? 'Wicketkeeper'
+        : roster.bowlers.includes(name)
+          ? idx >= 7
+            ? 'Bowler'
+            : 'All-Rounder'
+          : idx < 2
+            ? 'Opening Batter'
+            : 'Batter',
+    isCaptain: name === captain,
+    isWicketKeeper: name === wk,
+  }));
+}
+
+export const TOURNAMENT_FIXTURES = [
+  {
+    title: 'India vs Australia',
+    shortTitle: 'IND vs AUS',
+    series: 'Krikbuzz Champions Series · Match 1 (T20)',
+    venue: 'Wankhede Stadium, Mumbai',
+    teamA: 'India',
+    teamAShort: 'IND',
+    teamB: 'Australia',
+    teamBShort: 'AUS',
+    toss: 'India won the toss and elected to bat first',
+    playingXI: {
+      teamA: toXI('India', 'Rohit Sharma', 'Rishabh Pant'),
+      teamB: toXI('Australia', 'Mitchell Marsh', 'Matthew Wade'),
+    },
+  },
+  {
+    title: 'India vs Sri Lanka',
+    shortTitle: 'IND vs SL',
+    series: 'Asia T20 Championship · Match 2 (T20)',
+    venue: 'Eden Gardens, Kolkata',
+    teamA: 'India',
+    teamAShort: 'IND',
+    teamB: 'Sri Lanka',
+    teamBShort: 'SL',
+    toss: 'India won the toss and elected to bat first',
+    playingXI: {
+      teamA: toXI('India', 'Rohit Sharma', 'Rishabh Pant'),
+      teamB: toXI('Sri Lanka', 'Charith Asalanka', 'Kusal Mendis'),
+    },
+  },
+  {
+    title: 'India vs England',
+    shortTitle: 'IND vs ENG',
+    series: 'World T20 Trophy · Semi-Final (T20)',
+    venue: 'Narendra Modi Stadium, Ahmedabad',
+    teamA: 'India',
+    teamAShort: 'IND',
+    teamB: 'England',
+    teamBShort: 'ENG',
+    toss: 'England won the toss and elected to bowl first',
+    playingXI: {
+      teamA: toXI('India', 'Rohit Sharma', 'Rishabh Pant'),
+      teamB: toXI('England', 'Jos Buttler', 'Jos Buttler'),
+    },
+  },
+  {
+    title: 'India vs South Africa',
+    shortTitle: 'IND vs SA',
+    series: 'World T20 Trophy · Final (T20)',
+    venue: 'M. Chinnaswamy Stadium, Bengaluru',
+    teamA: 'India',
+    teamAShort: 'IND',
+    teamB: 'South Africa',
+    teamBShort: 'SA',
+    toss: 'India won the toss and elected to bat first',
+    playingXI: {
+      teamA: toXI('India', 'Rohit Sharma', 'Rishabh Pant'),
+      teamB: toXI('South Africa', 'Aiden Markram', 'Quinton de Kock'),
+    },
+  },
+];
 
 export interface SimulateInput {
   runs?: number;
@@ -88,11 +214,13 @@ export interface SimulateInput {
 }
 
 interface MatchRuntimeState {
+  cycle: number;
   innings: 1 | 2;
   strikerIdx: number;
   nonStrikerIdx: number;
   nextBatterIdx: number;
   cooldownTicks: number;
+  inningsBreakTicks: number;
 }
 
 export class BallSimulator {
@@ -143,53 +271,122 @@ export class BallSimulator {
     }
   }
 
-  public async resetMatch(matchId: string): Promise<{ cycle: number }> {
+  public async resetMatch(
+    matchId: string,
+    options: { rotateFixture?: boolean } = {},
+  ): Promise<{ cycle: number; match: MatchRecord | null }> {
     const cycle = await this.db.incrementMatchCycle(matchId);
+    let match = await this.db.getMatch(matchId);
+
+    if (options.rotateFixture && matchId === 'demo' && match) {
+      const currentIdx = TOURNAMENT_FIXTURES.findIndex((f) => f.title === match!.title);
+      const nextFixture =
+        TOURNAMENT_FIXTURES[(currentIdx + 1) % TOURNAMENT_FIXTURES.length];
+      match = (await this.db.updateMatchFixture(matchId, nextFixture)) ?? match;
+    }
+
     this.states.delete(matchId);
-    const match = await this.db.getMatch(matchId);
     if (match) {
       const scoreboard = computeScoreboard(match, []);
       this.bus.publish({
         type: 'match_reset',
         matchId,
         cycle,
+        match,
         scoreboard,
       });
     }
-    return { cycle };
+    return { cycle, match };
   }
 
   private getOrRecoverState(match: MatchRecord, cycleBalls: BallRecord[]): MatchRuntimeState {
-    let state = this.states.get(match.id);
-    if (state) return state;
-
-    const inn2Started = cycleBalls.some((b) => b.innings === 2);
     const sb = computeScoreboard(match, cycleBalls);
-    const currentInnings: 1 | 2 = inn2Started || sb.inningsList[0]?.completed ? 2 : 1;
+    const inn1Done = sb.inningsList[0]?.completed ?? false;
+    const derivedInnings: 1 | 2 = inn1Done ? 2 : 1;
+
+    let state = this.states.get(match.id);
+    // Discard stale in-memory state if the match cycle changed (e.g. reset by another instance)
+    // or if derived innings from MongoDB disagrees with cached innings.
+    if (state && state.cycle === match.currentCycle && state.innings === derivedInnings) {
+      return state;
+    }
+
+    const currentInnings: 1 | 2 = derivedInnings;
 
     const battingTeam = currentInnings === 1 ? match.teamA : match.teamB;
     const roster = TEAM_ROSTERS[battingTeam]?.batters ?? TEAM_ROSTERS.India.batters;
     const innBalls = cycleBalls.filter((b) => b.innings === currentInnings);
-    const dismissedCount = innBalls.filter((b) => b.wicket).length;
 
     const lastBall = innBalls[innBalls.length - 1];
+    const dismissedNames = new Set(
+      innBalls.filter((b) => b.wicket).map((b) => b.dismissedBatter ?? b.batter),
+    );
     let strikerIdx = 0;
     let nonStrikerIdx = 1;
-    const nextBatterIdx = Math.min(roster.length - 1, 2 + dismissedCount);
+    let nextBatterIdx = 2;
 
     if (lastBall) {
+      // Recover current crease batters excluding anyone already dismissed
       const sIdx = roster.indexOf(lastBall.batter);
       const nsIdx = roster.indexOf(lastBall.nonStriker);
       if (sIdx >= 0) strikerIdx = sIdx;
       if (nsIdx >= 0) nonStrikerIdx = nsIdx;
+
+      // Advance nextBatterIdx past every player who has already batted
+      const battedIndices = innBalls
+        .flatMap((b) => [roster.indexOf(b.batter), roster.indexOf(b.nonStriker)])
+        .filter((idx) => idx >= 0);
+      nextBatterIdx = Math.min(
+        roster.length,
+        battedIndices.length > 0 ? Math.max(...battedIndices) + 1 : 2,
+      );
+
+      // If the last ball was a wicket, bring in the next un-dismissed batter
+      if (lastBall.wicket) {
+        const outName = lastBall.dismissedBatter ?? lastBall.batter;
+        if (nextBatterIdx < roster.length) {
+          if (roster[strikerIdx] === outName) strikerIdx = nextBatterIdx;
+          else if (roster[nonStrikerIdx] === outName) nonStrikerIdx = nextBatterIdx;
+          nextBatterIdx += 1;
+        }
+      } else {
+        const rotationRuns =
+          lastBall.extraType === 'bye' || lastBall.extraType === 'leg_bye'
+            ? lastBall.extras
+            : lastBall.runsOffBat;
+        if (rotationRuns % 2 === 1) {
+          const tmp = strikerIdx;
+          strikerIdx = nonStrikerIdx;
+          nonStrikerIdx = tmp;
+        }
+      }
+
+      const legalSoFar = innBalls.filter((b) => b.legal).length;
+      if (lastBall.legal && legalSoFar > 0 && legalSoFar % 6 === 0) {
+        const tmp = strikerIdx;
+        strikerIdx = nonStrikerIdx;
+        nonStrikerIdx = tmp;
+      }
+
+      // Final safety: never leave a dismissed batter at either end if another batter remains
+      while (dismissedNames.has(roster[strikerIdx]) && nextBatterIdx < roster.length) {
+        strikerIdx = nextBatterIdx;
+        nextBatterIdx += 1;
+      }
+      while (dismissedNames.has(roster[nonStrikerIdx]) && nextBatterIdx < roster.length) {
+        nonStrikerIdx = nextBatterIdx;
+        nextBatterIdx += 1;
+      }
     }
 
     state = {
+      cycle: match.currentCycle,
       innings: currentInnings,
       strikerIdx,
       nonStrikerIdx,
       nextBatterIdx,
       cooldownTicks: 0,
+      inningsBreakTicks: 0,
     };
     this.states.set(match.id, state);
     return state;
@@ -202,14 +399,26 @@ export class BallSimulator {
     const cycleBalls = await this.db.getBallsForCycle(matchId, match.currentCycle);
     const sb = computeScoreboard(match, cycleBalls);
 
+    // 1. Both innings completed -> pause briefly showing final winner, then rotate to next tournament match
     if (sb.status === 'completed') {
       const state = this.getOrRecoverState(match, cycleBalls);
-      if (state.cooldownTicks < 2) {
+      if (state.cooldownTicks < 3) {
         state.cooldownTicks += 1;
         return;
       }
-      await this.resetMatch(matchId);
+      await this.resetMatch(matchId, { rotateFixture: true });
       return;
+    }
+
+    // 2. First innings completed (20.0 overs or 10 wickets) -> brief innings break before starting Innings 2
+    const inn1Done = sb.inningsList[0]?.completed ?? false;
+    const inn2Started = cycleBalls.some((b) => b.innings === 2);
+    if (inn1Done && !inn2Started) {
+      const state = this.getOrRecoverState(match, cycleBalls);
+      if (state.inningsBreakTicks < 2) {
+        state.inningsBreakTicks += 1;
+        return;
+      }
     }
 
     await this.deliverBall(matchId);
@@ -225,21 +434,19 @@ export class BallSimulator {
     const sb = computeScoreboard(match, cycleBalls);
 
     if (sb.status === 'completed') {
-      await this.resetMatch(matchId);
+      await this.resetMatch(matchId, { rotateFixture: true });
       return this.deliverBall(matchId, override);
     }
 
     const state = this.getOrRecoverState(match, cycleBalls);
     const inn1Done = sb.inningsList[0]?.completed ?? false;
-
-    if (inn1Done && state.innings === 1) {
-      state.innings = 2;
-      state.strikerIdx = 0;
-      state.nonStrikerIdx = 1;
-      state.nextBatterIdx = 2;
+    // Always derive active innings from persisted match truth — never bowl Innings 2 while Innings 1 is incomplete
+    const currentInnings: 1 | 2 = inn1Done ? 2 : 1;
+    const activeInnBefore = sb.inningsList.find((i) => i.innings === currentInnings);
+    if (activeInnBefore?.completed) {
+      await this.resetMatch(matchId, { rotateFixture: true });
+      return this.deliverBall(matchId, override);
     }
-
-    const currentInnings: 1 | 2 = state.innings;
     const battingTeam = currentInnings === 1 ? match.teamA : match.teamB;
     const bowlingTeam = currentInnings === 1 ? match.teamB : match.teamA;
 
@@ -300,10 +507,16 @@ export class BallSimulator {
         state.strikerIdx = state.nextBatterIdx;
         state.nextBatterIdx += 1;
       }
-    } else if (outcome.runsOffBat % 2 === 1) {
-      const tmp = state.strikerIdx;
-      state.strikerIdx = state.nonStrikerIdx;
-      state.nonStrikerIdx = tmp;
+    } else {
+      const rotationRuns =
+        outcome.extraType === 'bye' || outcome.extraType === 'leg_bye'
+          ? outcome.extras
+          : outcome.runsOffBat;
+      if (rotationRuns % 2 === 1) {
+        const tmp = state.strikerIdx;
+        state.strikerIdx = state.nonStrikerIdx;
+        state.nonStrikerIdx = tmp;
+      }
     }
 
     const overJustFinished = legal && nextLegalBalls % 6 === 0;
