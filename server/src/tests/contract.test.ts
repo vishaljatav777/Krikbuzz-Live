@@ -69,6 +69,7 @@ function connectWs(url: string): Promise<{
 describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => {
   let mongoServer: MongoMemoryServer | null = null;
   let instance: AppInstance;
+  let config: ReturnType<typeof loadConfig>;
   let baseUrl: string;
   let wsBaseUrl: string;
 
@@ -99,7 +100,7 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
       mongodbUri = mongoServer.getUri();
     }
 
-    const config = loadConfig({
+    config = loadConfig({
       port: 0,
       mongodbUri,
       mongodbDbName: `krikbuzz_test_${Date.now()}`,
@@ -552,5 +553,30 @@ describe('Krikbuzz Live contract & realtime integration suite (MongoDB)', () => 
     } finally {
       instance.simulator.stop();
     }
+  });
+
+  it('closes live sockets and finishes queued deliveries before disconnecting MongoDB', async () => {
+    // A separate instance lets us inspect the persisted updates after it shuts down.
+    const retiring = await createApp(config);
+    await new Promise<void>((resolve) => retiring.server.listen(0, '127.0.0.1', resolve));
+    const { port } = retiring.server.address() as { port: number };
+    const client = await connectWs(`ws://127.0.0.1:${port}/ws?matchId=demo`);
+    const disconnected = new Promise<number>((resolve) => client.ws.once('close', resolve));
+    await client.waitFor((msg) => msg.type === 'snapshot');
+
+    const { cycle } = await retiring.simulator.resetMatch('demo');
+    retiring.simulator.start();
+    await Promise.all([
+      retiring.simulator.deliverBall('demo', { runs: 1 }),
+      retiring.simulator.deliverBall('demo', { runs: 2 }),
+      retiring.close(),
+    ]);
+
+    assert.equal(retiring.server.listening, false);
+    assert.equal(retiring.simulator.isRunning(), false);
+    assert.equal(await disconnected, 1001);
+    const balls = await instance.db.getBallsForCycle('demo', cycle);
+    assert.deepEqual(balls.map((ball) => ball.totalRuns), [1, 2]);
+    assert.ok(balls.every((ball) => ball.commentary));
   });
 });

@@ -842,7 +842,13 @@ export async function createApp(config: AppConfig): Promise<AppInstance> {
 
   const close = async (): Promise<void> => {
     simulator.stop();
-    await wsHub.close();
+    // Upgraded sockets can keep server.close() waiting until the hub closes them.
+    const httpClosed = new Promise<void>((resolve) => {
+      if (server.listening) server.close(() => resolve());
+      else resolve();
+    });
+    await Promise.all([httpClosed, wsHub.close()]);
+    await simulator.close();
     await bus.close();
     await db.close();
   };

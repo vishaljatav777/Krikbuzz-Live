@@ -12,9 +12,11 @@ async function main(): Promise<void> {
     console.log(`[Krikbuzz Live] Seeded admin account: ${config.adminEmail}`);
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`[Krikbuzz Live] Received ${signal}, shutting down...`);
-    await new Promise<void>((resolve) => instance.server.close(() => resolve()));
     await instance.close();
     process.exit(0);
   };

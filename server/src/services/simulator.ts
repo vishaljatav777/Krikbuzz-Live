@@ -224,6 +224,7 @@ interface MatchRuntimeState {
 export class BallSimulator {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly pending = new Map<string, Promise<void>>();
+  private readonly background = new Set<Promise<unknown>>();
   private readonly states = new Map<string, MatchRuntimeState>();
   private readonly commentaryInFlight = new Set<string>();
 
@@ -262,6 +263,21 @@ export class BallSimulator {
       clearInterval(timer);
       this.timers.delete(id);
     }
+  }
+
+  public async close(): Promise<void> {
+    this.stop();
+    // A pending delivery can still schedule commentary, summaries or notifications.
+    await Promise.all(this.pending.values());
+    await Promise.allSettled(this.background);
+  }
+
+  private defer(task: () => Promise<unknown>): void {
+    const job = new Promise<void>((resolve) => setImmediate(resolve)).then(task);
+    this.background.add(job);
+    const cleanup = () => this.background.delete(job);
+    // Optional updates must never interrupt the live feed.
+    void job.then(cleanup, cleanup);
   }
 
   // Serialize each match's read/modify/write operations within this server process.
@@ -437,8 +453,8 @@ export class BallSimulator {
     const commKey = `${matchId}:${savedBall.seq}`;
     if (!this.commentaryInFlight.has(commKey) && !savedBall.commentary) {
       this.commentaryInFlight.add(commKey);
-      setImmediate(() => {
-        void this.ai
+      this.defer(() => {
+        return this.ai
           .generateBallCommentary(savedBall)
           .then(async ({ commentary, source }) => {
             await this.db.updateBallCommentary(matchId, savedBall.seq, commentary, source);
@@ -449,9 +465,6 @@ export class BallSimulator {
               commentary,
               source,
             });
-          })
-          .catch(() => {
-            // Never crash live feed on commentary error
           })
           .finally(() => {
             this.commentaryInFlight.delete(commKey);
@@ -475,8 +488,8 @@ export class BallSimulator {
 
     // 4. Generate AI innings summary with 3 highlights when an innings finishes (G2)
     if (inningsJustEnded && activeInnAfter) {
-      setImmediate(() => {
-        void this.ai
+      this.defer(() => {
+        return this.ai
           .generateInningsSummary(match.title, activeInnAfter)
           .then(async (res) => {
             const summaryRecord = await this.db.saveInningsSummary({
@@ -496,9 +509,6 @@ export class BallSimulator {
               matchId,
               inningsSummary: summaryRecord,
             });
-          })
-          .catch(() => {
-            // non-blocking
           });
       });
     }
@@ -510,7 +520,7 @@ export class BallSimulator {
       const isSecondInningsStart = currentInnings === 2 && innBallsBefore.length === 0;
       const matchCompleted = updatedScoreboard.status === 'completed';
 
-      setImmediate(() => {
+      this.defer(() => {
         const tasks: Array<Promise<unknown>> = [];
         const baseKey = `${matchId}:c${match.currentCycle}`;
 
@@ -594,7 +604,7 @@ export class BallSimulator {
           );
         }
 
-        void Promise.allSettled(tasks);
+        return Promise.allSettled(tasks);
       });
     }
 
