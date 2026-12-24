@@ -107,11 +107,15 @@ Runs `mongo:7`, `redis:7-alpine`, `app-1` (simulator enabled), `app-2` (subscrib
 
 ### Deploying a Public Live Link
 
+[Deploy Krikbuzz Live on Render](https://render.com/deploy?repo=https://github.com/vishaljatav777/Krikbuzz-Live)
+
+The Render Blueprint uses a single free Docker web service. Enter the MongoDB connection string as `MONGODB_URI` in Render. The database user needs read and write access to `krikbuzz_live_production`. Allow the service's outbound addresses in Atlas. Render generates `JWT_SECRET` and `ADMIN_PASSWORD` for a new service. Retrieve the initial admin password in the service's Environment settings. Configure VAPID keys there to enable push alerts.
+
 The root [Dockerfile](./Dockerfile) builds both the React client and Node server into a single container suitable for Render, Railway, Fly.io, or Cloud Run:
 - Set `NODE_ENV=production`
-- Set `MONGODB_URI` (e.g., MongoDB Atlas `mongodb+srv://...`) and `MONGODB_DB_NAME=krikbuzz_live`
+- Set `MONGODB_URI` (e.g., MongoDB Atlas `mongodb+srv://...`) and `MONGODB_DB_NAME=krikbuzz_live_production`
 - Set a strong random `JWT_SECRET`
-- Set `ADMIN_EMAIL` / `ADMIN_PASSWORD` to your preferred demo admin credentials
+- Set `ADMIN_EMAIL` and a unique, strong `ADMIN_PASSWORD` for the initial admin account
 - Optionally set `GEMINI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`
 - Configure health check path to `GET /api/health`
 

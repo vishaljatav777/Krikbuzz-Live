@@ -1,15 +1,15 @@
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
 COPY server/package.json ./server/
 COPY client/package.json ./client/
-RUN npm ci
+RUN MONGOMS_DISABLE_POSTINSTALL=1 npm ci --include=dev
 
 COPY . .
-RUN npm run build
+RUN npm run build && npm prune --omit=dev --ignore-scripts
 
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 
